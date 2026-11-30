@@ -54,8 +54,6 @@ Users will interact with fvTrace through a CLI and web-accessible GUI. If fvTrac
 
 ## Tasks
 
-- [ ] RESUME: finish line = `.scratch/body.md` `Met when` (MAINTAIN deferred-rows sweep 7, resumed): every named row closed (b8d7a24, 1fa9643, f2901c7, 7e5c27b; the reference-host timing row by run 4 on 3daf88c, this unit's commit) or waiting on its trigger / owed to the user. Open: the nixbox clamp repair (next row) → one AskUserQuestion (charger, fix form) → fund the answer (a host fix = `~/Projects/offload/machines/nixbox/` config + its gate + `deploy` + commit there) or record it owed; close = Tasks cleared, RESUME gone, full gate on a clean tree (`tools/ci-gate.sh`). Gitignored: `.scratch/nixbox-fan/` (`notes.md`; `run4/` = run 4's logs + host log + monitor log), `CLAUDE.local.md` nixbox fault line; worktree `.scratch/time-wt` @3daf88c (remove at close); the nixbox monitor unit stopped (`/var/tmp/nixbox-monitor.py` + `/var/tmp/nixbox-fault.log` remain there: remove at close). Teammates, holding branches: none.
-- [ ] nixbox clamp: `.agent/deferred.md` row "nixbox … clamps its CPU at times": the user's answer funds a fix, else the row waits on its trigger with the user's part owed.
 - Deferred queue → `.agent/deferred.md`; PROTOTYPE + ITERATE + IMPLEMENT + MAINTAIN history → `.agent/archive/`
 
 ## Phase
