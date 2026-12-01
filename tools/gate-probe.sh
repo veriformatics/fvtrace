@@ -436,6 +436,36 @@ probe_skill_frontmatter() {
         env FVTRACE_SKILL_MD="$copy" node --test tests/skill/
 }
 
+# An implemented_by in a proof's closure fails unless it is Lean's own `T.ctorIdx` → its `_impl`
+# tag read (TrustMain `coreCtorIdxImpl`, Lean ≥ 4.36): a hand-written one, and one named like
+# Lean's on a definition that is no inductive.
+probe_trust_implemented_by() {
+    keep Fvtrace/Version.lean
+    keep Fvtrace/Spec.lean
+    keep Fvtrace/Proofs.lean
+    plant_import
+    printf 'namespace Fvtrace\ndef plantedImpl (n : Nat) : Nat := n + 1\n@[implemented_by plantedImpl] def plantedImplemented (n : Nat) : Nat := n\nend Fvtrace\n' \
+        >>Fvtrace/Version.lean
+    printf 'namespace Fvtrace.Spec\ndef PlantedImplementedBy : Prop := Fvtrace.plantedImplemented 0 = 0\nend Fvtrace.Spec\n' \
+        >>Fvtrace/Spec.lean
+    printf 'namespace Fvtrace.Proofs\ntheorem plantedImplementedBy : Spec.PlantedImplementedBy := rfl\nend Fvtrace.Proofs\n' \
+        >>Fvtrace/Proofs.lean
+    expect trust-implemented-by 'reaches implemented_by Fvtrace.plantedImplemented' trust_build
+
+    keep Fvtrace/Version.lean
+    keep Fvtrace/Spec.lean
+    keep Fvtrace/Proofs.lean
+    plant_import
+    printf 'namespace Fvtrace\ndef plantedBox (n : Nat) : Nat := n\ndef plantedBox.ctorIdx._impl (n : Nat) : Nat := n + 1\n@[implemented_by plantedBox.ctorIdx._impl] def plantedBox.ctorIdx (n : Nat) : Nat := n\nend Fvtrace\n' \
+        >>Fvtrace/Version.lean
+    printf 'namespace Fvtrace.Spec\ndef PlantedCtorIdx : Prop := Fvtrace.plantedBox.ctorIdx 0 = 0\nend Fvtrace.Spec\n' \
+        >>Fvtrace/Spec.lean
+    printf 'namespace Fvtrace.Proofs\ntheorem plantedCtorIdx : Spec.PlantedCtorIdx := rfl\nend Fvtrace.Proofs\n' \
+        >>Fvtrace/Proofs.lean
+    expect trust-ctoridx-name 'reaches implemented_by Fvtrace.plantedBox.ctorIdx' trust_build
+    lake build Fvtrace «fvtrace-trust» >/dev/null 2>&1
+}
+
 probe_filler() {
     keep README.md
     printf '\nThis robust tool helps you simply leverage the results.\n' >>README.md
@@ -957,7 +987,7 @@ probe_dispatch() {
 
 probes=("$@")
 [[ ${#probes[@]} -gt 0 ]] ||
-    probes=(lean_style fanout meta trust capability replay_policy trust_cache audit vendor cli lean_pure palette assets engine examples wasm scale compare release locks dispatch mutate install release_guard release_tmpdir c_headers load ledger fast_engine together empty_inputs layout renovate provision install_dir fetch_retry lean_version skill_frontmatter leftovers filler ci_gate meta_lint fuzz)
+    probes=(lean_style fanout meta trust trust_implemented_by capability replay_policy trust_cache audit vendor cli lean_pure palette assets engine examples wasm scale compare release locks dispatch mutate install release_guard release_tmpdir c_headers load ledger fast_engine together empty_inputs layout renovate provision install_dir fetch_retry lean_version skill_frontmatter leftovers filler ci_gate meta_lint fuzz)
 for p in "${probes[@]}"; do
     if ! declare -F "probe_$p" >/dev/null; then
         printf 'unknown probe: %s\n' "$p" >&2

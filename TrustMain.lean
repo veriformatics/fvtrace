@@ -53,9 +53,38 @@ def meaningDeps (ci : ConstantInfo) : Array Name :=
   | .inductInfo i => ty ++ i.ctors.toArray
   | _ => ty
 
+/-- Lean ≥ 4.36 implements each inductive's `T.ctorIdx` (its constructor index, defined by
+`casesOn`) by the compiler's own `T.ctorIdx._impl := fun … x => getObjTagNat x`, a read of the
+object's tag (`Lean.Meta.Constructions.CtorIdx`): the compiler, already in the trusted base, not a
+hand-written escape. Accepted for exactly that pair, the implementation's body read. -/
+def coreCtorIdxImpl (env : Environment) (c impl : Name) : Bool :=
+  match c, env.find? c, env.find? impl with
+  | .str t "ctorIdx", some (.defnInfo d), some (.defnInfo v) =>
+    match env.find? t with
+    | some (.inductInfo i) =>
+      impl == .str c "_impl" && i.ctors.length > 1 && indexes t i.ctors.length d.value &&
+        tagRead v.value
+    | _ => false
+  | _, _, _ => false
+where
+  body : Expr → Expr
+    | .lam _ _ b _ => body b
+    | e => e
+  /-- The logical side: `T.casesOn … x` whose i-th alternative (under its fields) is literal i. -/
+  indexes (t : Name) (n : Nat) (e : Expr) : Bool :=
+    let e := body e
+    let args := e.getAppArgs
+    e.getAppFn.isConstOf (.str t "casesOn") && args.size ≥ n &&
+      (List.range n).all fun k => body args[args.size - n + k]! == .lit (.natVal k)
+  /-- The compiled side: the object's tag, read from the bound value itself. -/
+  tagRead (e : Expr) : Bool :=
+    let e := body e
+    e.isAppOfArity `getObjTagNat 2 && e.appArg! == .bvar 0
+
 def escapeHatches (env : Environment) (c : Name) (ci : ConstantInfo) : Array String := Id.run do
   let mut fs := #[]
-  if (Compiler.implementedByAttr.getParam? env c).isSome then fs := fs.push "implemented_by"
+  if let some impl := Compiler.implementedByAttr.getParam? env c then
+    unless coreCtorIdxImpl env c impl do fs := fs.push "implemented_by"
   if isExtern env c then fs := fs.push "extern"
   if ci.isUnsafe then fs := fs.push "unsafe"
   if ci.isPartial then fs := fs.push "partial"
