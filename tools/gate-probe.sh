@@ -489,7 +489,8 @@ probe_meta_lint() {
     expect meta-lint-deferred 'no "Acceptance:" in "A planted entry' spec
     keep prototype/planted.txt
     mkdir -p prototype && printf 'planted\n' >prototype/planted.txt
-    cp .git/index "$backup/index"
+    # The index by git's own path: in a linked worktree `.git` is a file.
+    cp "$(git rev-parse --git-path index)" "$backup/index"
     GIT_INDEX_FILE="$backup/index" git add -f prototype/planted.txt
     expect meta-lint-prototype 'prototype/planted.txt: a retired prototype tree stays tracked' \
         env GIT_INDEX_FILE="$backup/index" bash -c 'source tools/gate.sh; spec'

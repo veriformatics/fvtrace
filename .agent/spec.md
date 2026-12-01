@@ -61,7 +61,7 @@ Users will interact with fvTrace through a CLI and web-accessible GUI. If fvTrac
 - [x] 553c081 Deferred sweep 8, row faithfulness sentence
 - [x] eb91bd8 Deferred sweep 8, row skill frontmatter YAML check
 - [x] 700fb04 Deferred sweep 8, row `Json.parse` fuel diagnostics (D-json contract first)
-- [ ] Deferred sweep 8, row `Tests/Scale` reuse-order error paths
+- [x] a7f75cd Deferred sweep 8, row `Tests/Scale` reuse-order error paths
 - [ ] Deferred sweep 8, row `meta-lint-prototype` index in a linked worktree
 - [ ] Deferred sweep 8, offload rows: `.agent/tool` stale loader, then fetch retry (offload repo, its own gate)
 - [ ] Deferred sweep 8, Lean 4.36.0 upgrade (Renovate PR #6; `deps.md` recipes)
