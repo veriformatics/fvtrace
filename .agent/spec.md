@@ -54,6 +54,18 @@ Users will interact with fvTrace through a CLI and web-accessible GUI. If fvTrac
 
 ## Tasks
 
+- [ ] Deferred sweep 8 (user request: "Clear the rest of the deferred work to the extent possible now"; finish line = every fvtrace row + offload's two rows from sweep 7 (stale loader, fetch retry) closed by its acceptance, waiting on its trigger or owed by the user, then the Lean 4.36.0 upgrade (Renovate PR #6); full gate green on a clean tree at the close): order = fetch retry, lean-bin (both unblock the rest), then rank; libuv waits (Lean v4.36.0 names v1.48.0; v4.37.0-rc1 v1.53.0); fvapi client waits (fvapi in IMPLEMENT); nixbox clamp waits (the guard's first clamp)
+- [ ] Deferred sweep 8, row fetch retry (`tools/fetch-tools.sh`)
+- [ ] Deferred sweep 8, row lean-bin (project-local elan + the Lean stages' version guard)
+- [ ] Deferred sweep 8, row scale GUI what-if rows on receipts
+- [ ] Deferred sweep 8, row faithfulness sentence
+- [ ] Deferred sweep 8, row skill frontmatter YAML check
+- [ ] Deferred sweep 8, row `Json.parse` fuel diagnostics (D-json contract first)
+- [ ] Deferred sweep 8, row `Tests/Scale` reuse-order error paths
+- [ ] Deferred sweep 8, row `meta-lint-prototype` index in a linked worktree
+- [ ] Deferred sweep 8, offload rows: `.agent/tool` stale loader, then fetch retry (offload repo, its own gate)
+- [ ] Deferred sweep 8, Lean 4.36.0 upgrade (Renovate PR #6; `deps.md` recipes)
+- [ ] Deferred sweep 8, close (one `reviewer` over the closing diff: Json = kernel; archive; rules upkeep; full gate)
 - Deferred queue → `.agent/deferred.md`; PROTOTYPE + ITERATE + IMPLEMENT + MAINTAIN history → `.agent/archive/`
 
 ## Phase

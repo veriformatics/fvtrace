@@ -312,3 +312,9 @@ Equal strength of the engine-stub build: each copy's `target engine` reads the u
 | `Fvtrace/Json.lean` | 326 | 295 | 11 | 20 | equivalent: :114 `<`→`<=` (the end-of-input path gives the same error), :116 `false`→`true` (exact-capacity copy, same bytes), :123 `<`→`<=` + `32`→`33` (`plainEnd` consumes byte 32 first), :161 `34`→`35` (fast path off; `stringSlow` returns the same token), :206 `<`→`<=` (key offsets never tie), :311 `<`→`<=`, `32`→`33`, `&&`→`\|\|` + :313 `false`→`true` (escape-scan false positives; the fold emits the same bytes); open: :289 `+ 2`→`+ 3` (initial fuel: success paths fit both; only a refused input's offset moves; D-json names no offset; the offset defect beside it → `.agent/deferred.md`) |
 
 Json incompetent = 20 compile-time refusals, each elaborated alone: index proofs (:65, :102, :309), termination proofs (:104, :106, :312, :314), the three fuel matches (:213–214, :238–239, :257–258: missing cases / invalid pattern), a redundant match alternative (:134), a syntax error inside `>>>` (:299), and two mutants of the sort fast path that `Fvtrace/Proofs/Json.lean` (`Spec.SortMembersAgree`) rejects (:337, :343; the proof elaborates on the unmutated module). No incompetent came from a timeout.
+
+# Units → tier → contract → evidence (MAINTAIN — deferred rows, sweep 8)
+
+| unit | tier | contract | evidence |
+|---|---|---|---|
+| fetch retry | kernel (gate tool) | `.claude/rules/ops.md` `tools` | probe `fetch_retry` (a local server: HTTP 618 once, then the asset) red on the unfixed script (rc 22, `curl: (22) … error: 618`), green after; probes `install_dir` + `locks` green |

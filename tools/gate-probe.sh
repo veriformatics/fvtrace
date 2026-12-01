@@ -364,6 +364,50 @@ probe_install_dir() {
     expect tools-project-local 'tools: actionlint resolves to "[^"]*", not .*/\.tools/bin/actionlint' tools_local
 }
 
+# tools/fetch-tools.sh retries a failed download: a local server answers the first request for a
+# pinned asset with HTTP 618 (an answer GitHub's release download gave CI runs; outside curl's
+# transient set), then the asset.
+probe_fetch_retry() {
+    local dir="$backup/fetch" plat pid port="" i
+    mkdir -p "$dir/srv" "$dir/pkg"
+    printf '#!/bin/sh\necho planted\n' >"$dir/pkg/planted"
+    chmod +x "$dir/pkg/planted"
+    tar -czf "$dir/srv/planted-1.0.0.tar.gz" -C "$dir/pkg" planted
+    python3 -I -c '
+import http.server, sys
+seen = []
+class H(http.server.SimpleHTTPRequestHandler):
+    def __init__(s, *a, **k): super().__init__(*a, directory=sys.argv[1], **k)
+    def do_GET(s):
+        seen.append(s.path)
+        if len(seen) == 1:
+            s.send_response(618)
+            s.end_headers()
+        else:
+            super().do_GET()
+    def log_message(s, *a): pass
+srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+open(sys.argv[2], "w").write(str(srv.server_port))
+srv.serve_forever()' "$dir/srv" "$dir/port" &
+    pid=$!
+    for ((i = 0; i < 50; i++)); do
+        [[ -s "$dir/port" ]] && port="$(<"$dir/port")" && break
+        sleep 0.1
+    done
+    keep tools/tools.lock
+    keep .tools/bin/planted
+    keep .tools/bin/.planted.stamp
+    keep .tools/cache/planted-1.0.0.tar.gz
+    keep .tools/cache/planted-1.0.0.tar.gz.part
+    for plat in linux-x86_64 linux-aarch64 darwin-x86_64 darwin-aarch64; do
+        printf 'planted 1.0.0 %s %s http://127.0.0.1:%s/planted-1.0.0.tar.gz\n' "$plat" \
+            "$(sha256sum "$dir/srv/planted-1.0.0.tar.gz" | cut -d' ' -f1)" "$port" >>tools/tools.lock
+    done
+    allow fetch-retry bash tools/fetch-tools.sh planted
+    kill "$pid" 2>/dev/null
+    wait "$pid" 2>/dev/null || true
+}
+
 probe_filler() {
     keep README.md
     printf '\nThis robust tool helps you simply leverage the results.\n' >>README.md
@@ -884,7 +928,7 @@ probe_dispatch() {
 
 probes=("$@")
 [[ ${#probes[@]} -gt 0 ]] ||
-    probes=(lean_style fanout meta trust capability replay_policy trust_cache audit vendor cli lean_pure palette assets engine examples wasm scale compare release locks dispatch mutate install release_guard release_tmpdir c_headers load ledger fast_engine together empty_inputs layout renovate provision install_dir leftovers filler ci_gate meta_lint fuzz)
+    probes=(lean_style fanout meta trust capability replay_policy trust_cache audit vendor cli lean_pure palette assets engine examples wasm scale compare release locks dispatch mutate install release_guard release_tmpdir c_headers load ledger fast_engine together empty_inputs layout renovate provision install_dir fetch_retry leftovers filler ci_gate meta_lint fuzz)
 for p in "${probes[@]}"; do
     if ! declare -F "probe_$p" >/dev/null; then
         printf 'unknown probe: %s\n' "$p" >&2
