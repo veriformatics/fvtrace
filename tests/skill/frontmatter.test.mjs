@@ -78,8 +78,9 @@ export function frontmatter(text) {
       errors.push(`${at}: a tab (YAML indents with spaces)`);
       continue;
     }
-    const top = /^([a-z][a-z0-9-]*):(?: (.*))?$/.exec(line);
-    const nested = /^ {2}([a-z][a-z0-9-]*): (.*)$/.exec(line);
+    // YAML strips every separator space after the colon before it types the value.
+    const top = /^([a-z][a-z0-9-]*):(?: +(.*))?$/.exec(line);
+    const nested = /^ {2}([a-z][a-z0-9-]*): +(.*)$/.exec(line);
     const [into, m] = top ? [fields, top] : nested && map ? [map, nested] : [undefined, undefined];
     if (!into || !m) {
       errors.push(`${at}: not a "key: value" line`);
@@ -156,6 +157,10 @@ test("the subset refuses what YAML reads otherwise and keeps what it reads as te
   const { fields, errors } = frontmatter('---\nname: x\nmetadata:\n  v: "1"\n---\n');
   assert.deepEqual(errors, []);
   assert.deepEqual(fields, { name: "x", metadata: { v: "1" } });
+  // Extra separator spaces: YAML types the value without them.
+  assert.deepEqual(frontmatter("---\nd:  2001-12-15\n---\n").errors, [
+    "SKILL.md:2: d: a plain value YAML reads as a non-string; quote it",
+  ]);
   assert.deepEqual(frontmatter("---\n  v: 1\n---\n").errors, [
     'SKILL.md:2: not a "key: value" line',
   ]);
