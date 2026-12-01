@@ -101,8 +101,8 @@ unfinished proof (`sorry`) proves nothing.
 
 Work out one or two small cases by hand, where you know the answer. For example, the mean of 1, 2
 and 3 is 2. Use a group of one sample and an empty group too. Prove each case as a theorem about
-the same definitions. If a case fails, or you cannot state it, the statement does not say what the
-fact says.
+the same definitions. If a case fails, or you cannot state it, do not record `proved` or
+`checked`. Tell the user which case.
 
 You write into the project folder only when the user asks. If the user agrees, put the cases in a
 file in the project. Add that file to the evidence as an artifact with the role `sanity check`. Run
