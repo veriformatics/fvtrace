@@ -60,7 +60,7 @@ Users will interact with fvTrace through a CLI and web-accessible GUI. If fvTrac
 - [x] fbc0c78 Deferred sweep 8, row scale GUI what-if rows on receipts
 - [x] 553c081 Deferred sweep 8, row faithfulness sentence
 - [x] eb91bd8 Deferred sweep 8, row skill frontmatter YAML check
-- [ ] Deferred sweep 8, row `Json.parse` fuel diagnostics (D-json contract first)
+- [x] 700fb04 Deferred sweep 8, row `Json.parse` fuel diagnostics (D-json contract first)
 - [ ] Deferred sweep 8, row `Tests/Scale` reuse-order error paths
 - [ ] Deferred sweep 8, row `meta-lint-prototype` index in a linked worktree
 - [ ] Deferred sweep 8, offload rows: `.agent/tool` stale loader, then fetch retry (offload repo, its own gate)

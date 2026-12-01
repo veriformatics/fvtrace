@@ -272,5 +272,27 @@ def evalTests : TestM Unit := do
   let ms := (← IO.monoMsNow) - t0
   check s!"eval-scale: reuses {n} checks + evaluates within {boundMs} ms" (ms ≤ boundMs)
     s!"{ms} ms"
+  -- The order rule's error paths cost one pass too: every reuse listed before its source, and the
+  -- chain closed into one cycle (`Check.reuseCycles` walks each position once).
+  let order := fun (t : Trace) => (Check.violations t).filter (·.rule == .kind) |>.map (·.message)
+  let t0 ← IO.monoMsNow
+  let backwards := order { t with facts := t.facts.reverse }
+  let src := fun (i : Nat) => if i == 0 then "G" else s!"I{i - 1}"
+  check s!"check-scale: reuses {n} listed backwards → one order error per reuse, in list order"
+    (backwards == (List.range n).reverse.map fun i =>
+      s!"I{i} reuses {src i}, which is not listed before it. List {src i} before I{i}.")
+    s!"{backwards.length} errors, first {backwards.head?}"
+  let ms := (← IO.monoMsNow) - t0
+  check s!"check-scale: reuses {n} listed backwards checks within {boundMs} ms" (ms ≤ boundMs)
+    s!"{ms} ms"
+  let t0 ← IO.monoMsNow
+  let ring := order { t with facts := t.facts.map fun f =>
+    if f.id == "I0" then { f with instantiates := some s!"I{n - 1}" } else f }
+  checkEq s!"check-scale: reuses {n} closed into one cycle → one cycle message" ring
+    [s!"I0 reuses I{n - 1}, which reuses I0 in turn, directly or through other facts. \
+      Remove one reuse from this cycle."]
+  let ms := (← IO.monoMsNow) - t0
+  check s!"check-scale: reuses {n} closed into one cycle checks within {boundMs} ms" (ms ≤ boundMs)
+    s!"{ms} ms"
 
 end Tests.Scale
