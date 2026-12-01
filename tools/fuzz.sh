@@ -89,7 +89,7 @@ build() {
         [[ $t == page ]] && extra=("$out/obj/c/page_engine.o")
         "$cxx" -fsanitize=fuzzer "${san[@]}" -o "$out/bin/$t" "$out/obj/driver-$t.o" "${objs[@]}" "${extra[@]}" \
             -L"$prefix/lib" -L"$prefix/lib/lean" -lStd -Wl,--start-group -lInit -lleanrt -Wl,--end-group \
-            -Wl,-Bstatic -lc++ -lc++abi -Wl,-Bdynamic -lgmp -luv -pthread -ldl -lrt -lm
+            -lcadical -Wl,-Bstatic -lc++ -lc++abi -Wl,-Bdynamic -lgmp -luv -pthread -ldl -lrt -lm
         printf 'fuzz: built %s\n' "${out#"$root/"}/bin/$t"
     done
 }
