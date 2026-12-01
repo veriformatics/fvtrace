@@ -18,4 +18,12 @@ for kind in page gui; do
     read -r rc wall _ < <(session_row "$work" "$kind:served:select")
     [[ $rc -eq 0 && $wall == 0.010 ]] || exit 1
 done
-printf 'session exits graded before their completed rows\n'
+# A GUI run that ended (rc 0) before its what-if printed no busy row: that row fails (rc 1).
+printf 'gui:served:select 0 0.010 - 1024 0 0.1\n' >"$work/gui.rows"
+printf '0\n' >"$work/gui.rc"
+read -r rc _ < <(session_row "$work" gui:served:busy)
+[[ $rc -eq 1 ]] || {
+    printf 'FAIL: a missing gui:served:busy row read rc %s\n' "$rc" >&2
+    exit 1
+}
+printf 'session exits graded before their completed rows; a missing row fails\n'

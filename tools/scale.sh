@@ -250,12 +250,16 @@ for shape in "${shapes[@]}"; do
     cmds+=("${kinds[@]/#/serve:details:}" "${act[@]/#/serve:}" page)
     [[ -f "$first/whatif.txt" ]] && cmds+=(page:whatif)
     cmds+=("${kinds[@]/#/page:details:}" "${act[@]/#/page:}")
-    gsteps=(first select details busy whatif)
+    # The GUI's what-if steps need an enabled symbol: a shape offering no action + no what-if
+    # (receipts) shows none (tools/scale-gui.mjs fails a page that disagrees).
+    gsteps=(first select details)
+    offers=0
+    [[ ${#act[@]} -gt 0 || -f "$first/whatif.txt" ]] && offers=1 && gsteps+=(busy whatif)
     [[ " ${kinds[*]} " == *" experiment "* ]] && gsteps+=(experiment)
     for mode in served page; do
         for step in "${gsteps[@]}"; do cmds+=("gui:$mode:$step"); done
     done
-    cmds+=(gui:page:startup)
+    ((offers)) && cmds+=(gui:page:startup)
     for cmd in "${cmds[@]}"; do
         prev="" prev_n=""
         for n in $ns; do

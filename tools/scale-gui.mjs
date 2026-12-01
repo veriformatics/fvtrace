@@ -12,7 +12,7 @@
 // on the first card's first symbol → the busy state), `whatif` (→ its answer), `experiment` (a click
 // on the first experiment row's id → its details, the view already held; shapes with experiments);
 // exported also `startup` (the symbol clicked as soon as the board shows, the engine still
-// starting → its answer). Served `first` navigates the moment the server prints its link, the
+// starting → its answer); `busy`, `whatif` + `startup` only where the shape offers a what-if. Served `first` navigates the moment the server prints its link, the
 // browser + page made before the spawn. `SCALE_GUI_PHASES=<file>` appends that view's phases
 // (`phases`).
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -36,6 +36,11 @@ const cardId = "article.circuit .claim-head .tag-id .ref";
 // Any enabled what-if switch: "Suppose …" on the recorded view, "Restore …" under the whatif
 // shape's what-if (every fact supposed there).
 const symbol = 'article.circuit button.switch:not([aria-disabled="true"])';
+// The what-if steps (`busy`, `whatif`, `startup`) need an enabled symbol, which a shape offers
+// iff it has an action or a what-if (tools/scale.mjs: receipts, every fact at its route's ceiling,
+// writes neither); tools/scale.sh demands those rows on the same files, and a page that disagrees
+// fails the session.
+const offersWhatif = existsSync(join(dir, "action.txt")) || whatif !== "";
 const experimentId = ".experiment-meta .ref";
 
 /** A row; `bytes` undefined = the memory reading failed, which fails the row (a zero would drop it
@@ -276,6 +281,12 @@ async function steps(p, mode, url, at) {
     rows.push([`gui:${mode}:details`, ready, 1]);
     await p.waitForFunction(() => !document.body.hasAttribute("aria-busy"));
     const symbols = await p.locator(symbol).count();
+    if (symbols > 0 !== offersWhatif) {
+      process.exitCode = 1;
+      throw new Error(
+        `${symbols} enabled what-if symbols, but the shape offers ${offersWhatif ? "a" : "no"} what-if`,
+      );
+    }
     if (symbols > 0) {
       const [busy, answered] = await marked(`${mode}:whatif`, () =>
         timed(p, [{ kind: "busy" }, { kind: "answered" }], () => p.locator(symbol).first().click()),
