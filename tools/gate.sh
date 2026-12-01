@@ -9,6 +9,8 @@ set -uo pipefail
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd -- "$root" || exit 1
 export PATH="$root/.tools/bin:$root/node_modules/.bin:$PATH"
+# shellcheck source=tools/lean-env.sh
+source "$root/tools/lean-env.sh"
 
 failed=()
 
@@ -163,13 +165,14 @@ lean_style() { bash tools/lean-style.sh; }
 # turns lints + deprecations into failures. The engine's first build per toolchain fetches
 # Emscripten + generates Init's C (minutes); later builds reuse both and recompile what changed.
 lean_build() {
+    lean_pinned || return 1
     lake build Fvtrace fvtrace «fvtrace-tests» «fvtrace-trust» «fvtrace-wasm» FvtraceEngine «fvtrace-fuzz»
 }
 
-lean_test() { lake test; }
+lean_test() { lean_pinned && lake test; }
 
 # The FFI-free suites interpreted, as the mutation tool runs them (an FFI call there aborts it).
-lean_pure() { lake env lean --run TestPure.lean; }
+lean_pure() { lean_pinned && lake env lean --run TestPure.lean; }
 
 cli() { bash tests/cli/smoke.sh; }
 
@@ -251,7 +254,7 @@ engine_key() {
 
 # Claims ↔ proofs ↔ axioms ↔ escape hatches, then every proof's closure replayed through the
 # independent kernels bundled with Lean (`lake check --paranoid`).
-trust() { bash tools/trust.sh; }
+trust() { lean_pinned && bash tools/trust.sh; }
 
 prettier_files() {
     git ls-files -co --exclude-standard -- 'web/*' 'tests/e2e/*' 'tests/engine/*' 'tests/schema/*' 'tests/palette/*' 'tests/renovate/*' 'schema/*' \

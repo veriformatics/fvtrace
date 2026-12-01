@@ -14,6 +14,8 @@ set -euo pipefail
 
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd -- "$root"
+# shellcheck source=tools/lean-env.sh
+source "$root/tools/lean-env.sh"
 targets=(json decode request page digest)
 out="$root/.lake/build/fuzz"
 cc="${FUZZ_CC:-clang}"

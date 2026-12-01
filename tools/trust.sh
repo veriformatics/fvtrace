@@ -70,6 +70,9 @@ main() {
     local root out check_rc rc proofs key
     root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
     cd -- "$root" || return 1
+    # shellcheck source=tools/lean-env.sh
+    source "$root/tools/lean-env.sh"
+    lean_pinned || return 1
     out="$root/.lake/trust"
     mkdir -p "$out"
 

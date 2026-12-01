@@ -408,6 +408,22 @@ srv.serve_forever()' "$dir/srv" "$dir/port" &
     wait "$pid" 2>/dev/null || true
 }
 
+# The Lean stages refuse a `lean` at another version than lean-toolchain's before any build: a
+# planted `lean` (version 9.9.9) goes first on PATH after gate.sh's own PATH setup, so a
+# project-local elan cannot shadow it.
+probe_lean_version() {
+    local fake="$backup/lean-fake" stage
+    mkdir -p "$fake"
+    printf '#!/bin/sh\necho "Lean (version 9.9.9, x86_64-unknown-linux-gnu, commit 0, Release)"\n' \
+        >"$fake/lean"
+    chmod +x "$fake/lean"
+    for stage in lean_build lean_test lean_pure trust; do
+        expect "lean-version-${stage//_/-}" 'is Lean 9\.9\.9, lean-toolchain pins [0-9]' \
+            with_path "$fake" "$stage"
+    done
+}
+with_path() { PATH="$1:$PATH" "${@:2}"; }
+
 probe_filler() {
     keep README.md
     printf '\nThis robust tool helps you simply leverage the results.\n' >>README.md
@@ -928,7 +944,7 @@ probe_dispatch() {
 
 probes=("$@")
 [[ ${#probes[@]} -gt 0 ]] ||
-    probes=(lean_style fanout meta trust capability replay_policy trust_cache audit vendor cli lean_pure palette assets engine examples wasm scale compare release locks dispatch mutate install release_guard release_tmpdir c_headers load ledger fast_engine together empty_inputs layout renovate provision install_dir fetch_retry leftovers filler ci_gate meta_lint fuzz)
+    probes=(lean_style fanout meta trust capability replay_policy trust_cache audit vendor cli lean_pure palette assets engine examples wasm scale compare release locks dispatch mutate install release_guard release_tmpdir c_headers load ledger fast_engine together empty_inputs layout renovate provision install_dir fetch_retry lean_version leftovers filler ci_gate meta_lint fuzz)
 for p in "${probes[@]}"; do
     if ! declare -F "probe_$p" >/dev/null; then
         printf 'unknown probe: %s\n' "$p" >&2
