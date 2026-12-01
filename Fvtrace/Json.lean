@@ -207,7 +207,8 @@ def firstRepeat (keys : List (String × Nat)) : Option (String × Nat) :=
        | none => some b, some b.1)).1
 
 mutual
-  /-- One value after optional whitespace. `fuel` bounds the recursion (≥ remaining bytes). -/
+  /-- One value after optional whitespace. `fuel` bounds the recursion; `parse`'s is enough that
+  no input exhausts it (each call's fuel = the calls above it: `parse`). -/
   def value (b : ByteArray) (fuel depth i : Nat) : Result Value :=
     match fuel with
     | 0 => fail i "unexpected end of input"
@@ -286,7 +287,12 @@ def parse (input : ByteArray) : Except ParseError Value :=
   -- Validated in place: `String.fromUTF8?` would build (and drop) a copy of the whole input.
   if !input.validateUTF8 then .error { offset := 0, message := "input is not UTF-8" }
   else
-    match Parse.value input (input.size + 2) 0 0 with
+    -- A call's depth in the recursion = 2 per open container + 1 per `,` before it at an open
+    -- level, each a byte of its own: ≤ the bytes before it + the open containers (≤ maxDepth), so
+    -- this fuel outlasts every call but the one past 64 open arrays at the input's end, whose
+    -- out-of-fuel diagnostic = the true one (D-json: the first offending byte). `+ 2` ran out on
+    -- `[[[[[[x` (one byte per `[`, two calls each), naming the wrong byte (Tests/Json).
+    match Parse.value input (input.size + maxDepth) 0 0 with
     | .error e => .error e
     | .ok (v, j) =>
       let j := Parse.skipWs input j

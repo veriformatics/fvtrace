@@ -30,7 +30,7 @@ def pure : TestM Unit := do
   area "cli" do
     Tests.Cli.tests; Tests.Cli.skillTests; Tests.Cli.writeTests; Tests.Cli.bindTests
     Tests.Cli.readTests; Tests.Cli.groupTests
-  area "json" do Tests.Json.tests; Tests.Json.propertyTests
+  area "json" do Tests.Json.tests; Tests.Json.propertyTests; Tests.Json.diagnosticTests
   area "decode" do
     Tests.Decode.tests; Tests.Decode.sizeTests; Tests.Decode.outcomeOrderTests
     Tests.Decode.propertyTests; Tests.Differential.codecTests

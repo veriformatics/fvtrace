@@ -238,6 +238,148 @@ def propertyTests : TestM Unit := do
   check s!"json property: integers of ≤ 20 digits parse to their value, longer ones are refused \
     (seed={seed + 2}, {numbers.length} numbers)" misread.isEmpty s!"{repr (misread.take 3)}"
 
+/-! D-json syntax diagnostics: generated nested + truncated documents against a reference
+scanner. -/
+
+/-- The reference's state: what the next non-whitespace byte must be. -/
+inductive Expect where
+  | value | firstElem | firstKey | key | colon | next
+  deriving BEq, Inhabited
+
+/-- The first position at or after `i` whose byte fails `keep` (or the end). -/
+def scanWhile (b : ByteArray) (keep : UInt8 → Bool) (i : Nat) : Nat :=
+  if h : i < b.size then (if keep b[i] then scanWhile b keep (i + 1) else i) else i
+termination_by b.size - i
+
+/-- The D-json diagnostic `(offset, message)` of `b`, `none` = a valid document: an explicit-stack
+scan written apart from `Json.parse` (no recursion, no fuel), the contract's rule per state, over
+the generator's alphabet (`1`, `true`, `"…"` without escapes, brackets, `,`, `:`, whitespace,
+a stray `x`). -/
+def reference (b : ByteArray) : Option (Nat × String) := Id.run do
+  let isWs (c : UInt8) := c == 32 || c == 9 || c == 10 || c == 13
+  let mut i := 0
+  let mut st := Expect.value
+  let mut opened : List UInt8 := []
+  for _ in [0:2 * b.size + 4] do
+    i := scanWhile b isWs i
+    let c := b[i]?
+    match st with
+    | .value =>
+      match c with
+      | none => return some (i, "unexpected end of input")
+      | some c =>
+        if c == 91 || c == 123 then
+          if opened.length ≥ 64 then return some (i, "nesting deeper than 64")
+          opened := (if c == 91 then 93 else 125) :: opened
+          st := if c == 91 then .firstElem else .firstKey
+          i := i + 1
+        else if c == 49 then
+          i := scanWhile b (· == 49) i
+          st := .next
+        else if c == 116 then
+          i := i + 4
+          st := .next
+        else if c == 34 then
+          i := scanWhile b (· != 34) (i + 1) + 1
+          st := .next
+        else return some (i, "unexpected character")
+    | .firstElem =>
+      if c == some 93 then
+        opened := opened.drop 1
+        i := i + 1
+        st := .next
+      else st := .value
+    | .firstKey =>
+      if c == some 125 then
+        opened := opened.drop 1
+        i := i + 1
+        st := .next
+      else st := .key
+    | .key =>
+      if c != some 34 then return some (i, "expected a string key")
+      i := scanWhile b (· != 34) (i + 1) + 1
+      st := .colon
+    | .colon =>
+      if c != some 58 then return some (i, "expected ':'")
+      i := i + 1
+      st := .value
+    | .next =>
+      match opened with
+      | [] => return if c.isNone then none else some (i, "trailing characters")
+      | close :: rest =>
+        if c == some 44 then
+          i := i + 1
+          st := if close == 93 then .value else .key
+        else if c == some close then
+          opened := rest
+          i := i + 1
+        else
+          return some (i, if close == 93 then "expected ',' or ']'" else "expected ',' or '}'")
+  return some (i, "reference: no verdict")
+
+/-- A leaf's tokens: a scalar or an empty container. -/
+def leafTokens : Gen (List String) :=
+  pick [["1"], ["true"], ["\"s\""], ["[", "]"], ["{", "}"]]
+
+/-- A value's tokens nested `n` containers deep along one path, leaves around it at each level
+when `siblings` (arrays or objects, keys distinct across the document). -/
+def spineTokens (siblings : Bool) : Nat → Gen (List String)
+  | 0 => leafTokens
+  | n + 1 => do
+    -- Dense (no siblings) = arrays alone: two calls per byte, the parser's costliest nesting.
+    let obj := siblings && (← draw 2) == 0
+    let nb ← draw 3
+    let na ← draw 3
+    let before ← listOf (if siblings then nb else 0) leafTokens
+    let inner ← spineTokens siblings n
+    let after ← listOf (if siblings then na else 0) leafTokens
+    let kids := before ++ [inner] ++ after
+    if obj then
+      -- Keys unique per level: a stray `}` hands the later members to the parent object.
+      let members := kids.zipIdx.map fun (v, k) => [s!"\"k{n}.{k}\"", ":"] ++ v
+      return ["{"] ++ (members.intersperse [","]).flatten ++ ["}"]
+    else
+      return ["["] ++ (kids.intersperse [","]).flatten ++ ["]"]
+
+/-- A document up to 66 levels deep (past 64 included), then kept whole, cut at a token boundary or
+given a stray byte there; a third dense (one path, no whitespace: the most nesting per byte). -/
+def genDoc : Gen String := do
+  let dense := (← draw 3) == 0
+  let toks ← spineTokens (!dense) (← draw 67)
+  let mode ← draw 3
+  let p ← draw (toks.length + 1)
+  let stray ← pick ["x", "]", "}", ",", ":"]
+  let toks := if mode == 1 then toks.take p
+    else if mode == 2 then toks.take p ++ [stray] ++ toks.drop p
+    else toks
+  let mut out := ""
+  for t in toks do
+    let w ← pick ["", "", " ", "\n", "\t "]
+    out := out ++ (if dense then "" else w) ++ t
+  let w ← pick ["", " ", "\n"]
+  return out ++ (if dense then "" else w)
+
+/-- What `parse` says of a document, in the reference's terms. -/
+def verdict (b : ByteArray) : Option (Nat × String) :=
+  match parse b with
+  | .ok _ => none
+  | .error e => some (e.offset, e.message)
+
+def diagnosticTests : TestM Unit := do
+  rejects "json: a stray byte under 6 arrays" "[[[[[[x" 6 "unexpected character"
+  rejects "json: 4 open arrays end early" "[[[[" 4 "unexpected end of input"
+  rejects "json: 64 open arrays end early" ("".pushn '[' 64) 64 "unexpected end of input"
+  rejects "json: a stray byte under 64 arrays" ("".pushn '[' 64 ++ "  x") 66
+    "unexpected character"
+  rejects "json: 64 open objects end early" (String.join (List.replicate 64 "{\"a\":")) 320
+    "unexpected end of input"
+  let docs := sample (seed + 3) (listOf 600 genDoc)
+  let off := docs.filter fun d => verdict (bytes d) != reference (bytes d)
+  check s!"json property: a syntax diagnostic names the first offending byte + its cause, as a \
+    reference scanner does (seed={seed + 3}, {docs.length} nested + truncated documents)"
+    off.isEmpty (", ".intercalate (off.take 2 |>.map fun d =>
+      s!"{repr d}: parse {repr (verdict (bytes d))}, reference {repr (reference (bytes d))}"))
+
 /-- Documents inside the 16 MiB bound that cost hours when parsing was quadratic (D-json: a trace
 from someone else must not pin a core); native alone, a scale the interpreter would slow. -/
 def scaleTests : TestM Unit := do
