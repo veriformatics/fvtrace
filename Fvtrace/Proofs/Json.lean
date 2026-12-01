@@ -21,12 +21,12 @@ def Key (k : String) (a : Member) : Bool := a.1 == k
 theorem le_trans' : ∀ a b c : Member, le a b = true → le b c = true → le a c = true := by
   intro a b c hab hbc
   simp only [le, decide_eq_true_eq] at *
-  exact String.le_trans hab hbc
+  exact Std.le_trans hab hbc
 
 theorem le_total' : ∀ a b : Member, (le a b || le b a) = true := by
   intro a b
   simp only [le, Bool.or_eq_true, decide_eq_true_eq]
-  exact String.le_total _ _
+  exact Std.le_total
 
 /-- Sorted permutations with the same members per key are equal. -/
 theorem eq_of_sorted : ∀ {A B : List Member}, A.Perm B →
@@ -41,13 +41,13 @@ theorem eq_of_sorted : ∀ {A B : List Member}, A.Perm B →
       have ha : a ∈ b :: B' := hp.subset List.mem_cons_self
       have h1 : a.1 ≤ b.1 := by
         rcases List.mem_cons.mp hb with h | h
-        · rw [h]; exact String.le_refl _
+        · rw [h]; exact Std.le_refl _
         · simpa [le] using hA.1 b h
       have h2 : b.1 ≤ a.1 := by
         rcases List.mem_cons.mp ha with h | h
-        · rw [h]; exact String.le_refl _
+        · rw [h]; exact Std.le_refl _
         · simpa [le] using hB.1 a h
-      exact String.le_antisymm h1 h2
+      exact Std.le_antisymm h1 h2
     have hhead := hk a.1
     simp only [List.filter_cons, Key, beq_self_eq_true, ite_true, hab] at hhead
     have heq : a = b := (List.cons.inj hhead).1
@@ -83,17 +83,17 @@ theorem insertBy_sorted (x : Member) : ∀ {S : List Member},
     · rename_i hlt
       refine List.pairwise_cons.mpr ⟨?_, List.pairwise_cons.mpr hS⟩
       intro z hz
-      have hxy : x.1 ≤ y.1 := String.not_lt.mp (String.lt_asymm hlt)
+      have hxy : x.1 ≤ y.1 := Std.not_lt.mp (Std.not_gt_of_lt hlt)
       rcases List.mem_cons.mp hz with rfl | hz
       · simpa [le] using hxy
       · have := hS.1 z hz
         simp only [le, decide_eq_true_eq] at this ⊢
-        exact String.le_trans hxy this
+        exact Std.le_trans hxy this
     · rename_i hnlt
       refine List.pairwise_cons.mpr ⟨?_, insertBy_sorted x hS.2⟩
       intro z hz
       rcases mem_insertBy hz with rfl | hz
-      · simpa [le] using String.not_lt.mp hnlt
+      · simpa [le] using Std.not_lt.mp hnlt
       · exact hS.1 z hz
 
 theorem insertBy_filter (x : Member) (k : String) : ∀ {S : List Member},
@@ -113,10 +113,10 @@ theorem insertBy_filter (x : Member) (k : String) : ∀ {S : List Member},
           simp only [Key, beq_iff_eq] at hx hkz
           have hyz : y.1 ≤ z.1 := by
             rcases List.mem_cons.mp hz with rfl | hz
-            · exact String.le_refl _
+            · exact Std.le_refl _
             · simpa [le] using hS.1 z hz
           rw [hkz, ← hx] at hyz
-          exact String.not_lt.mpr hyz hlt
+          exact Std.not_lt.mpr hyz hlt
         rw [List.filter_cons_of_pos hx, hnone]
         simp [hx]
       · rw [List.filter_cons_of_neg hx]
@@ -142,7 +142,7 @@ theorem mergeSort_filter (L : List Member) (k : String) :
       (fun _ _ => trivial))
     intro a b _ _ _ ha hb
     simp only [Key, beq_iff_eq] at ha hb
-    simp [le, ha, hb, String.le_refl]
+    simp [le, ha, hb, Std.le_refl]
   have hsub := List.sublist_mergeSort le_trans' le_total' hc List.filter_sublist
   have h1 : List.Sublist (L.filter (Key k)) ((L.mergeSort le).filter (Key k)) := by
     have := hsub.filter (Key k)

@@ -216,21 +216,21 @@ theorem norm_eq_iff (p q : String × String) :
     · rintro ⟨rfl, rfl⟩; exact Or.inl ⟨rfl, rfl⟩
     · rintro (⟨rfl, rfl⟩ | ⟨rfl, rfl⟩)
       · exact ⟨rfl, rfl⟩
-      · have := String.le_antisymm hab hcd; subst this; exact ⟨rfl, rfl⟩
-  · have hdc : d ≤ c := (String.le_total c d).resolve_left hcd
+      · have := Std.le_antisymm hab hcd; subst this; exact ⟨rfl, rfl⟩
+  · have hdc : d ≤ c := (Std.le_total (a := c) (b := d)).resolve_left hcd
     constructor
     · rintro ⟨rfl, rfl⟩; exact Or.inr ⟨rfl, rfl⟩
     · rintro (⟨rfl, rfl⟩ | ⟨rfl, rfl⟩)
       · exact absurd hab hcd
       · exact ⟨rfl, rfl⟩
-  · have hba : b ≤ a := (String.le_total a b).resolve_left hab
+  · have hba : b ≤ a := (Std.le_total (a := a) (b := b)).resolve_left hab
     constructor
     · rintro ⟨rfl, rfl⟩; exact Or.inr ⟨rfl, rfl⟩
     · rintro (⟨rfl, rfl⟩ | ⟨rfl, rfl⟩)
       · exact absurd hcd hab
       · exact ⟨rfl, rfl⟩
-  · have hba : b ≤ a := (String.le_total a b).resolve_left hab
-    have hdc : d ≤ c := (String.le_total c d).resolve_left hcd
+  · have hba : b ≤ a := (Std.le_total (a := a) (b := b)).resolve_left hab
+    have hdc : d ≤ c := (Std.le_total (a := c) (b := d)).resolve_left hcd
     constructor
     · rintro ⟨rfl, rfl⟩; exact Or.inl ⟨rfl, rfl⟩
     · rintro (⟨rfl, rfl⟩ | ⟨rfl, rfl⟩)

@@ -61,7 +61,7 @@
             "role": "proof"
           }
         ],
-        "verifier": "Lean 4.35.0 kernel; replayed by lean4lean and nanoda (tools/trust.sh)",
+        "verifier": "Lean 4.36.0 kernel; replayed by lean4lean and nanoda (tools/trust.sh)",
         "statement": "Fvtrace.Spec.CheckAcceptsExactlyWellFormed",
         "statementDigest": "901bf7efb23ae22c6d81d48e2e36571ff1e1eb26db14bca6cc169ad3f04f0b1a",
         "replay": {
@@ -70,11 +70,11 @@
             "tools/statement.sh",
             "Fvtrace.Spec.CheckAcceptsExactlyWellFormed"
           ],
-          "output": "131fb55752bc7fc4351d4a0e77f9ffd9bc64d921d77b22dff86f534dae099327"
+          "output": "9be17ab29905c8f0e9062003c82844320e63dee1634dc8b035abeafa99e8c36f"
         }
       },
       "trusts": [
-        "Lean 4.35.0 kernel",
+        "Lean 4.36.0 kernel",
         "lean4lean",
         "nanoda",
         "Lean compiler",
@@ -103,7 +103,7 @@
             "role": "proof"
           }
         ],
-        "verifier": "Lean 4.35.0 kernel; replayed by lean4lean and nanoda (tools/trust.sh)",
+        "verifier": "Lean 4.36.0 kernel; replayed by lean4lean and nanoda (tools/trust.sh)",
         "statement": "Fvtrace.Spec.CheckViolationsSound",
         "statementDigest": "5e76424fc0530855a58507ac84e76dbefc750d7b30217d9fdc9d7885a003e110",
         "replay": {
@@ -112,11 +112,11 @@
             "tools/statement.sh",
             "Fvtrace.Spec.CheckViolationsSound"
           ],
-          "output": "6a9e2291583fb3b426029f5b2509a7260f56799b136d1f83edb974dea7839e59"
+          "output": "b96a015e73be5b5d834d0a494d97b69a16e9a75fadcd39fa8475e9d768422c41"
         }
       },
       "trusts": [
-        "Lean 4.35.0 kernel",
+        "Lean 4.36.0 kernel",
         "lean4lean",
         "nanoda",
         "Lean compiler",
@@ -141,11 +141,11 @@
           },
           {
             "path": "Fvtrace/Proofs/Engine.lean",
-            "sha256": "b180b1ad455d26c7a049243101de0d0d4094892b7ee17a15c3b21c4f241cdbfa",
+            "sha256": "a60209102b3fa9af0ff32712477eaa11c151114370db429477d707f6f78a986a",
             "role": "proof"
           }
         ],
-        "verifier": "Lean 4.35.0 kernel; replayed by lean4lean and nanoda (tools/trust.sh)",
+        "verifier": "Lean 4.36.0 kernel; replayed by lean4lean and nanoda (tools/trust.sh)",
         "statement": "Fvtrace.Spec.RecordedCanIsVerified",
         "statementDigest": "d3c5f036e217492c01a0f82b2c0650db62d58622ef698e830d5856ec7fd60756",
         "replay": {
@@ -154,11 +154,11 @@
             "tools/statement.sh",
             "Fvtrace.Spec.RecordedCanIsVerified"
           ],
-          "output": "6e03df7300a24627513e6c64e1b1743efb279c69c1c0a8c5b7a2074098c7f009"
+          "output": "0e60c7b1b386d8337487204ef8efd28be13dd4522624555428746ec2d6962025"
         }
       },
       "trusts": [
-        "Lean 4.35.0 kernel",
+        "Lean 4.36.0 kernel",
         "lean4lean",
         "nanoda",
         "Lean compiler",
@@ -183,11 +183,11 @@
           },
           {
             "path": "Fvtrace/Proofs/Engine.lean",
-            "sha256": "b180b1ad455d26c7a049243101de0d0d4094892b7ee17a15c3b21c4f241cdbfa",
+            "sha256": "a60209102b3fa9af0ff32712477eaa11c151114370db429477d707f6f78a986a",
             "role": "proof"
           }
         ],
-        "verifier": "Lean 4.35.0 kernel; replayed by lean4lean and nanoda (tools/trust.sh)",
+        "verifier": "Lean 4.36.0 kernel; replayed by lean4lean and nanoda (tools/trust.sh)",
         "statement": "Fvtrace.Spec.RulingCeiling",
         "statementDigest": "bebc353e93e00d1ad00e5a3d3e3197590cf019c5aa157b8a8c11f5652c1be379",
         "replay": {
@@ -196,11 +196,11 @@
             "tools/statement.sh",
             "Fvtrace.Spec.RulingCeiling"
           ],
-          "output": "ed28b84d1dd75ecee634a3eeed8255646eb0fa86d15efca827db2befaf21b598"
+          "output": "62ea7ea7dc0e2f81ffa4be367fafebf49c42f3092a6961cb36d77c54f1a450d5"
         }
       },
       "trusts": [
-        "Lean 4.35.0 kernel",
+        "Lean 4.36.0 kernel",
         "lean4lean",
         "nanoda",
         "Lean compiler",
@@ -225,11 +225,11 @@
           },
           {
             "path": "Fvtrace/Proofs/Engine.lean",
-            "sha256": "b180b1ad455d26c7a049243101de0d0d4094892b7ee17a15c3b21c4f241cdbfa",
+            "sha256": "a60209102b3fa9af0ff32712477eaa11c151114370db429477d707f6f78a986a",
             "role": "proof"
           }
         ],
-        "verifier": "Lean 4.35.0 kernel; replayed by lean4lean and nanoda (tools/trust.sh)",
+        "verifier": "Lean 4.36.0 kernel; replayed by lean4lean and nanoda (tools/trust.sh)",
         "statement": "Fvtrace.Spec.CannotExplained",
         "statementDigest": "29830cd15cc7a4424f148679778fb513ef93fcc44bd265c5990edff9be37e475",
         "replay": {
@@ -238,11 +238,11 @@
             "tools/statement.sh",
             "Fvtrace.Spec.CannotExplained"
           ],
-          "output": "44b40cba8073ce2042ba086fbcd56cb942a2270f1687ed59cc13d5caf2d1c923"
+          "output": "4540ac2efea9197761b47c10ef6905b91c08b052b59d21a39b2f15769e847680"
         }
       },
       "trusts": [
-        "Lean 4.35.0 kernel",
+        "Lean 4.36.0 kernel",
         "lean4lean",
         "nanoda",
         "Lean compiler",
@@ -271,7 +271,7 @@
             "role": "proof"
           }
         ],
-        "verifier": "Lean 4.35.0 kernel; replayed by lean4lean and nanoda (tools/trust.sh)",
+        "verifier": "Lean 4.36.0 kernel; replayed by lean4lean and nanoda (tools/trust.sh)",
         "statement": "Fvtrace.Spec.PlanSound",
         "statementDigest": "db8b37f54964dc47b07a485b0df12526a2e7bb0a0dd40fa621da008393950c08",
         "replay": {
@@ -280,11 +280,11 @@
             "tools/statement.sh",
             "Fvtrace.Spec.PlanSound"
           ],
-          "output": "49e05377204fe0e54f3b649073222c7e00de21780d36b70c89099456912bf92e"
+          "output": "8b262384409411236803fc73537b025455257ed32c1961c0cefd0cd83b53fa8b"
         }
       },
       "trusts": [
-        "Lean 4.35.0 kernel",
+        "Lean 4.36.0 kernel",
         "lean4lean",
         "nanoda",
         "Lean compiler",
@@ -313,7 +313,7 @@
             "role": "proof"
           }
         ],
-        "verifier": "Lean 4.35.0 kernel; replayed by lean4lean and nanoda (tools/trust.sh)",
+        "verifier": "Lean 4.36.0 kernel; replayed by lean4lean and nanoda (tools/trust.sh)",
         "statement": "Fvtrace.Spec.PlanOptimal",
         "statementDigest": "baf3b46b8008625c4072bc5a8340abfacd2e2f8fc1b046fd09df7f4cf014818e",
         "replay": {
@@ -322,11 +322,11 @@
             "tools/statement.sh",
             "Fvtrace.Spec.PlanOptimal"
           ],
-          "output": "acba75119f97cf932123d3790040c5e64f4b2f62857c3e75a7238f825a8885e4"
+          "output": "3600e98ae95da48ea29129f639b21b800a542e7d9e24825e0b198a41d135bc42"
         }
       },
       "trusts": [
-        "Lean 4.35.0 kernel",
+        "Lean 4.36.0 kernel",
         "lean4lean",
         "nanoda",
         "Lean compiler",
@@ -351,11 +351,11 @@
           },
           {
             "path": "Fvtrace/Proofs/Engine.lean",
-            "sha256": "b180b1ad455d26c7a049243101de0d0d4094892b7ee17a15c3b21c4f241cdbfa",
+            "sha256": "a60209102b3fa9af0ff32712477eaa11c151114370db429477d707f6f78a986a",
             "role": "proof"
           }
         ],
-        "verifier": "Lean 4.35.0 kernel; replayed by lean4lean and nanoda (tools/trust.sh)",
+        "verifier": "Lean 4.36.0 kernel; replayed by lean4lean and nanoda (tools/trust.sh)",
         "statement": "Fvtrace.Spec.SubjectIsolation",
         "statementDigest": "861103cc5a539e0a664b8c0c10be2f6a5f56cce868a4e5f14232cd4442a46580",
         "replay": {
@@ -364,11 +364,11 @@
             "tools/statement.sh",
             "Fvtrace.Spec.SubjectIsolation"
           ],
-          "output": "f126fbdbd1950d720022f57e31d6748d407edcd416769eabceca1a9248b0f492"
+          "output": "757d655161e40088303f473eb1fe0b0002b13f15808e4cb0489f1e5b3e23c3fa"
         }
       },
       "trusts": [
-        "Lean 4.35.0 kernel",
+        "Lean 4.36.0 kernel",
         "lean4lean",
         "nanoda",
         "Lean compiler",
@@ -392,10 +392,10 @@
           },
           {
             "path": "Fvtrace/Proofs/Engine.lean",
-            "sha256": "b180b1ad455d26c7a049243101de0d0d4094892b7ee17a15c3b21c4f241cdbfa"
+            "sha256": "a60209102b3fa9af0ff32712477eaa11c151114370db429477d707f6f78a986a"
           }
         ],
-        "verifier": "Lean 4.35.0 kernel; replayed by lean4lean and nanoda (tools/trust.sh)",
+        "verifier": "Lean 4.36.0 kernel; replayed by lean4lean and nanoda (tools/trust.sh)",
         "statement": "Fvtrace.Spec.ConditionalNeedsVerified",
         "statementDigest": "68ff7725224a7d9ceabd1b7e2eb2fb173e97eeb9731afb9dd9696c8a746e817d",
         "replay": {
@@ -404,11 +404,11 @@
             "tools/statement.sh",
             "Fvtrace.Spec.ConditionalNeedsVerified"
           ],
-          "output": "59e2c406494cb49ebbf27b89e9bb003feafff8cccfde279b3ac6fb78444c4ea6"
+          "output": "9ab186bfcde777673304d34f6c997b5f5aac521556d3770c1a1848c589970c58"
         }
       },
       "trusts": [
-        "Lean 4.35.0 kernel",
+        "Lean 4.36.0 kernel",
         "lean4lean",
         "nanoda",
         "Lean compiler",
@@ -516,12 +516,12 @@
             "sha256": "a633a18b5db89b67140a3b813144225a91848d5a6b46cd294db662312cce7701"
           }
         ],
-        "verifier": "Lean 4.35.0 kernel; replayed by lean4lean and nanoda (tools/trust.sh)",
+        "verifier": "Lean 4.36.0 kernel; replayed by lean4lean and nanoda (tools/trust.sh)",
         "statement": "Fvtrace.Spec.CheckAcceptsExactlyWellFormed ∧ Fvtrace.Spec.CheckViolationsSound",
         "statementDigest": "df11de475ad6e115d8204559f9a1dedb0734c9092694995d0e47408930bffcdf"
       },
       "trusts": [
-        "Lean 4.35.0 kernel",
+        "Lean 4.36.0 kernel",
         "lean4lean",
         "nanoda",
         "Lean compiler",
@@ -553,15 +553,15 @@
           },
           {
             "path": "Fvtrace/Proofs/Engine.lean",
-            "sha256": "b180b1ad455d26c7a049243101de0d0d4094892b7ee17a15c3b21c4f241cdbfa"
+            "sha256": "a60209102b3fa9af0ff32712477eaa11c151114370db429477d707f6f78a986a"
           }
         ],
-        "verifier": "Lean 4.35.0 kernel; replayed by lean4lean and nanoda (tools/trust.sh)",
+        "verifier": "Lean 4.36.0 kernel; replayed by lean4lean and nanoda (tools/trust.sh)",
         "statement": "Fvtrace.Spec.RulingCeiling",
         "statementDigest": "4a851385441ae2fab7c9966dcb136d2808c9aab6878e62e428087950fe080660"
       },
       "trusts": [
-        "Lean 4.35.0 kernel",
+        "Lean 4.36.0 kernel",
         "lean4lean",
         "nanoda",
         "Lean compiler",
@@ -585,15 +585,15 @@
           },
           {
             "path": "Fvtrace/Proofs/Engine.lean",
-            "sha256": "b180b1ad455d26c7a049243101de0d0d4094892b7ee17a15c3b21c4f241cdbfa"
+            "sha256": "a60209102b3fa9af0ff32712477eaa11c151114370db429477d707f6f78a986a"
           }
         ],
-        "verifier": "Lean 4.35.0 kernel; replayed by lean4lean and nanoda (tools/trust.sh)",
+        "verifier": "Lean 4.36.0 kernel; replayed by lean4lean and nanoda (tools/trust.sh)",
         "statement": "Fvtrace.Spec.CannotExplained",
         "statementDigest": "1c8f07b3326640acee30daa9e7d1915772fa00a4ffe9cb77f237631ded72535f"
       },
       "trusts": [
-        "Lean 4.35.0 kernel",
+        "Lean 4.36.0 kernel",
         "lean4lean",
         "nanoda",
         "Lean compiler",
@@ -620,12 +620,12 @@
             "sha256": "9921882a6200c400d22887736ecf81c20d2215479e7eea458f12b98bc286cc95"
           }
         ],
-        "verifier": "Lean 4.35.0 kernel; replayed by lean4lean and nanoda (tools/trust.sh)",
+        "verifier": "Lean 4.36.0 kernel; replayed by lean4lean and nanoda (tools/trust.sh)",
         "statement": "Fvtrace.Spec.PlanSound ∧ Fvtrace.Spec.PlanOptimal",
         "statementDigest": "766940c3d4610ba27bd690da0008080cb46a77e9ed4dd063c34870e6108cd442"
       },
       "trusts": [
-        "Lean 4.35.0 kernel",
+        "Lean 4.36.0 kernel",
         "lean4lean",
         "nanoda",
         "Lean compiler",
@@ -649,15 +649,15 @@
           },
           {
             "path": "Fvtrace/Proofs/Engine.lean",
-            "sha256": "b180b1ad455d26c7a049243101de0d0d4094892b7ee17a15c3b21c4f241cdbfa"
+            "sha256": "a60209102b3fa9af0ff32712477eaa11c151114370db429477d707f6f78a986a"
           }
         ],
-        "verifier": "Lean 4.35.0 kernel; replayed by lean4lean and nanoda (tools/trust.sh)",
+        "verifier": "Lean 4.36.0 kernel; replayed by lean4lean and nanoda (tools/trust.sh)",
         "statement": "Fvtrace.Spec.SubjectIsolation",
         "statementDigest": "8a0998c317dbe3630bae076812e5ef82cf23aaeef9b301bd2369aa0a727d7a01"
       },
       "trusts": [
-        "Lean 4.35.0 kernel",
+        "Lean 4.36.0 kernel",
         "lean4lean",
         "nanoda",
         "Lean compiler",
@@ -694,15 +694,15 @@
           },
           {
             "path": "Fvtrace/Proofs/Engine.lean",
-            "sha256": "b180b1ad455d26c7a049243101de0d0d4094892b7ee17a15c3b21c4f241cdbfa"
+            "sha256": "a60209102b3fa9af0ff32712477eaa11c151114370db429477d707f6f78a986a"
           }
         ],
-        "verifier": "Lean 4.35.0 kernel; replayed by lean4lean and nanoda (tools/trust.sh)",
+        "verifier": "Lean 4.36.0 kernel; replayed by lean4lean and nanoda (tools/trust.sh)",
         "statement": "Fvtrace.Spec.ConditionalNeedsVerified",
         "statementDigest": "ee0b17e9aa3f9dbef4c93c2bdd9a1f6496b3618f834e26db807c3617da357710"
       },
       "trusts": [
-        "Lean 4.35.0 kernel",
+        "Lean 4.36.0 kernel",
         "lean4lean",
         "nanoda",
         "Lean compiler",
@@ -756,7 +756,7 @@
             "sha256": "a11720f45b5304a3668f840d83e7c4eca79ae65b551c1fa8ebe1e20a953acc86"
           }
         ],
-        "verifier": "Lean 4.35.0 kernel; replayed by lean4lean and nanoda (tools/trust.sh)",
+        "verifier": "Lean 4.36.0 kernel; replayed by lean4lean and nanoda (tools/trust.sh)",
         "statement": "Fvtrace.Spec.AnswersAgree",
         "statementDigest": "bd154c0b515570fe2254fce5f21a473fa05390aeb32430bf0a172fb12cc46e9a",
         "replay": {
@@ -765,11 +765,11 @@
             "tools/statement.sh",
             "Fvtrace.Spec.AnswersAgree"
           ],
-          "output": "6e67c12f95483028f83fc068f512b92f475dbcdf5ed8f15ca2e861715d6c05f0"
+          "output": "373a7f11b31ee401da8cef2a224de1ec954d42fb9a7e7e51215eaa507ddcac10"
         }
       },
       "trusts": [
-        "Lean 4.35.0 kernel",
+        "Lean 4.36.0 kernel",
         "lean4lean",
         "nanoda",
         "Lean compiler",
@@ -794,11 +794,11 @@
           },
           {
             "path": "Fvtrace/Proofs/Lookups.lean",
-            "sha256": "9076b04badb39ebe4f4ce2f32213cb3d2640419fdf13df89ab10aaa3bfd4278c",
+            "sha256": "33bbbc710518610f5388e68d67bfbe938e0217d649249dee9fa6b4c09f08c5f4",
             "role": "proof"
           }
         ],
-        "verifier": "Lean 4.35.0 kernel; replayed by lean4lean and nanoda (tools/trust.sh)",
+        "verifier": "Lean 4.36.0 kernel; replayed by lean4lean and nanoda (tools/trust.sh)",
         "statement": "Fvtrace.Spec.LookupsAgree",
         "statementDigest": "4bae3f1cc669cecbc2a2b50c68ed258c73621f7a9cd9cd966c5b687305dfc3be",
         "replay": {
@@ -807,11 +807,11 @@
             "tools/statement.sh",
             "Fvtrace.Spec.LookupsAgree"
           ],
-          "output": "217e0fcfbbb43d53a4bd001e9f6f9882ea4e65fd87a38490dbf800f686af2c70"
+          "output": "920551ca37259812e1c104c79f7d9cb2237d1ce53315dc8f069c30f6c6d5d49b"
         }
       },
       "trusts": [
-        "Lean 4.35.0 kernel",
+        "Lean 4.36.0 kernel",
         "lean4lean",
         "nanoda",
         "Lean compiler",
@@ -836,11 +836,11 @@
           },
           {
             "path": "Fvtrace/Proofs/Json.lean",
-            "sha256": "5a5c99f505c45024b7f9103d72e3fba39f39948c3b7a948afd39a7f58e933e1e",
+            "sha256": "ff25b3ac4c62d867d5cdbb8990ef17b1de65c8d225ac6fb02d9be6c3cdbdd6cf",
             "role": "proof"
           }
         ],
-        "verifier": "Lean 4.35.0 kernel; replayed by lean4lean and nanoda (tools/trust.sh)",
+        "verifier": "Lean 4.36.0 kernel; replayed by lean4lean and nanoda (tools/trust.sh)",
         "statement": "Fvtrace.Spec.SortMembersAgree",
         "statementDigest": "0e27580800371640120497cc5daa86a533e7fcbd2f77ce466530a292f0031a54",
         "replay": {
@@ -849,11 +849,11 @@
             "tools/statement.sh",
             "Fvtrace.Spec.SortMembersAgree"
           ],
-          "output": "8053bebe6cdcbfa59484e810e662f58380bb9758562c910aa9eaa7cd5ae44cd5"
+          "output": "e71506e0bcb90a3c7d3a639d09517c108d3cf35ec9ece90945663921bd6ef31e"
         }
       },
       "trusts": [
-        "Lean 4.35.0 kernel",
+        "Lean 4.36.0 kernel",
         "lean4lean",
         "nanoda",
         "Lean compiler",
@@ -905,19 +905,19 @@
           },
           {
             "path": "Fvtrace/Proofs/Lookups.lean",
-            "sha256": "9076b04badb39ebe4f4ce2f32213cb3d2640419fdf13df89ab10aaa3bfd4278c"
+            "sha256": "33bbbc710518610f5388e68d67bfbe938e0217d649249dee9fa6b4c09f08c5f4"
           },
           {
             "path": "Fvtrace/Proofs/Json.lean",
-            "sha256": "5a5c99f505c45024b7f9103d72e3fba39f39948c3b7a948afd39a7f58e933e1e"
+            "sha256": "ff25b3ac4c62d867d5cdbb8990ef17b1de65c8d225ac6fb02d9be6c3cdbdd6cf"
           }
         ],
-        "verifier": "Lean 4.35.0 kernel; replayed by lean4lean and nanoda (tools/trust.sh)",
+        "verifier": "Lean 4.36.0 kernel; replayed by lean4lean and nanoda (tools/trust.sh)",
         "statement": "Fvtrace.Spec.AnswersAgree ∧ Fvtrace.Spec.LookupsAgree ∧ Fvtrace.Spec.SortMembersAgree",
         "statementDigest": "c3ddba34e6c5fb47d73c411c056774eef09f5d4ffd75b9cb6ed7b0274c5685fb"
       },
       "trusts": [
-        "Lean 4.35.0 kernel",
+        "Lean 4.36.0 kernel",
         "lean4lean",
         "nanoda",
         "Lean compiler",
@@ -1042,7 +1042,7 @@
       "effort": "weeks",
       "title": "Prove the server's access rules",
       "method": "State Server.decide's access rules in Fvtrace/Spec and prove them in Lean.",
-      "resources": "Lean 4.35, Fvtrace/Server.lean.",
+      "resources": "Lean 4.36, Fvtrace/Server.lean.",
       "success": {
         "T1": "proved"
       },

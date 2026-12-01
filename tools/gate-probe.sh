@@ -463,6 +463,28 @@ probe_trust_implemented_by() {
     printf 'namespace Fvtrace.Proofs\ntheorem plantedCtorIdx : Spec.PlantedCtorIdx := rfl\nend Fvtrace.Proofs\n' \
         >>Fvtrace/Proofs.lean
     expect trust-ctoridx-name 'reaches implemented_by Fvtrace.plantedBox.ctorIdx' trust_build
+
+    # A hand-written pair on a real inductive (Lean's own generation off): both sides read, refused.
+    keep Fvtrace/Version.lean
+    keep Fvtrace/Spec.lean
+    keep Fvtrace/Proofs.lean
+    plant_import
+    cat >>Fvtrace/Version.lean <<'PLANT'
+namespace Fvtrace
+set_option genCtorIdx false in
+inductive PlantedTag where
+  | a | b
+def PlantedTag.ctorIdx._impl : PlantedTag → Nat := fun _ => 7
+@[implemented_by PlantedTag.ctorIdx._impl] def PlantedTag.ctorIdx : PlantedTag → Nat
+  | .a => 0
+  | .b => 1
+end Fvtrace
+PLANT
+    printf 'namespace Fvtrace.Spec\ndef PlantedFakeCtorIdx : Prop := Fvtrace.PlantedTag.ctorIdx .a = 0\nend Fvtrace.Spec\n' \
+        >>Fvtrace/Spec.lean
+    printf 'namespace Fvtrace.Proofs\ntheorem plantedFakeCtorIdx : Spec.PlantedFakeCtorIdx := rfl\nend Fvtrace.Proofs\n' \
+        >>Fvtrace/Proofs.lean
+    expect trust-ctoridx-pair 'reaches implemented_by Fvtrace.PlantedTag.ctorIdx' trust_build
     lake build Fvtrace «fvtrace-trust» >/dev/null 2>&1
 }
 

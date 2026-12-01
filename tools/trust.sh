@@ -2,9 +2,9 @@
 # Trust stage: `fvtrace-trust` audits claims ↔ proofs ↔ axioms ↔ escape hatches, then every
 # proof's dependency closure is exported + replayed through Lean's kernel and the independent
 # kernels bundled with the toolchain. Policy: Lean default, Lean paranoid, lean4lean + nanoda must
-# accept; con-leche + con-ron may decline a feature they do not implement yet (they reject the
-# Nat.land environment in Lean 4.35), never reject otherwise. The replay (most of the stage's time)
-# is skipped only for an export whose key already passed it; CI's fresh checkout always replays.
+# accept; con-leche + con-ron may decline a feature they do not implement yet, never reject
+# otherwise. The replay (most of the stage's time) is skipped only for an export whose key already
+# passed it; CI's fresh checkout always replays.
 set -uo pipefail
 
 # Decides the replay from `lake check`'s log; split out so tools/gate-probe.sh can feed it a

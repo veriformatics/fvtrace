@@ -157,7 +157,7 @@ tools_local() {
     return $rc
 }
 
-# Lean has no formatter in the 4.35 toolchain; this holds the mechanical layout rules.
+# The Lean toolchain (4.36) ships no formatter; this holds the mechanical layout rules.
 lean_style() { bash tools/lean-style.sh; }
 
 # Builds every target (library, shipped binary, tests, trust audit, the exported page's

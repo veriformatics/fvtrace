@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Layout rules for tracked Lean sources (the 4.35 toolchain ships no formatter): no tabs, no
+# Layout rules for tracked Lean sources (the Lean 4.36 toolchain ships no formatter): no tabs, no
 # trailing whitespace, lines ≤ 100 characters, final newline. Prints `file:line: rule` per finding.
 set -uo pipefail
 

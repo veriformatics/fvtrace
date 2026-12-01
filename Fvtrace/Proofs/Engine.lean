@@ -663,7 +663,7 @@ theorem workBefore_asymm (a b : Scenario.Work) :
   unfold Scenario.workBefore at h1 h2
   simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h1 h2
   rcases h1 with h1 | ⟨_, h1 | ⟨_, h1⟩⟩ <;> rcases h2 with h2 | ⟨_, h2 | ⟨_, h2⟩⟩ <;>
-    first | omega | exact String.lt_asymm h1 h2
+    first | omega | exact Std.not_gt_of_lt h1 h2
 
 /-- "Not after" is transitive: the work order is a strict weak order. -/
 theorem workBefore_neg_trans (a b c : Scenario.Work) (hab : Scenario.workBefore b a = false)
@@ -674,12 +674,12 @@ theorem workBefore_neg_trans (a b c : Scenario.Work) (hab : Scenario.workBefore 
     unfold Scenario.workBefore at h hab hbc
     simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h
     simp only [Bool.or_eq_false_iff, Bool.and_eq_false_iff, decide_eq_false_iff_not,
-      beq_eq_false_iff_ne, String.not_lt] at hab hbc
+      beq_eq_false_iff_ne, Std.not_lt] at hab hbc
     rcases h with h | ⟨hu, h | ⟨hg, hf⟩⟩
     · omega
     · rcases hab with ⟨_, hab | ⟨_, _⟩⟩ <;> rcases hbc with ⟨_, hbc | ⟨_, _⟩⟩ <;> omega
     · rcases hab with ⟨_, hab | ⟨_, hab | hab⟩⟩ <;> rcases hbc with ⟨_, hbc | ⟨_, hbc | hbc⟩⟩ <;>
-        first | omega | exact (String.not_lt.mpr (String.le_trans hab hbc)) hf
+        first | omega | exact (Std.not_lt.mpr (Std.le_trans hab hbc)) hf
 
 theorem workExact : Spec.WorkExact := by
   intro s
