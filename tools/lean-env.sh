@@ -6,10 +6,12 @@
 lean_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 if [[ -x "$lean_root/.tools/elan/bin/lean" ]]; then
     export ELAN_HOME="$lean_root/.tools/elan"
-    case ":$PATH:" in
-        *":$ELAN_HOME/bin:"*) ;;
-        *) export PATH="$ELAN_HOME/bin:$PATH" ;;
-    esac
+    # First on PATH, even where an outer shell listed it further back (a system Lean ahead of it).
+    lean_path=":$PATH:"
+    while [[ $lean_path == *":$ELAN_HOME/bin:"* ]]; do lean_path="${lean_path/":$ELAN_HOME/bin:"/:}"; done
+    lean_path="${lean_path#:}"
+    export PATH="$ELAN_HOME/bin${lean_path:+:${lean_path%:}}"
+    unset lean_path
 fi
 
 toolchain_version() { sed -n 's/^[^:]*:v\{0,1\}//p' "$lean_root/lean-toolchain" | tr -d '[:space:]'; }

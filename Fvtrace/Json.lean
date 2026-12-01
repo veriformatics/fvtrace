@@ -207,8 +207,8 @@ def firstRepeat (keys : List (String × Nat)) : Option (String × Nat) :=
        | none => some b, some b.1)).1
 
 mutual
-  /-- One value after optional whitespace. `fuel` bounds the recursion; `parse`'s is enough that
-  no input exhausts it (each call's fuel = the calls above it: `parse`). -/
+  /-- One value after optional whitespace. `fuel` bounds the recursion: a call's fuel = `parse`'s
+  minus the calls above it, sized so that running out never changes a diagnostic (`parse`). -/
   def value (b : ByteArray) (fuel depth i : Nat) : Result Value :=
     match fuel with
     | 0 => fail i "unexpected end of input"

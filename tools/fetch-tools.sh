@@ -48,10 +48,22 @@ while read -r name version plat digest url; do
     fi
     archive="$cache/$(basename "$url")"
     if [[ ! -f "$archive" || "$(sha256 "$archive")" != "$digest" ]]; then
-        # Bounded: a server that stalls mid-transfer fails the fetch (tools/install-lean.sh retries).
-        # Every failed attempt retries: GitHub's release download has answered CI with HTTP 618,
-        # outside curl's transient set (probe fetch_retry); a bad digest still fails at once below.
-        curl -fsSL --retry 3 --retry-all-errors --connect-timeout 30 --max-time 300 -o "$archive.part" "$url"
+        # Up to 3 attempts, each bounded (a server that stalls mid-transfer fails it), any failure
+        # retried: GitHub's release download has answered CI with HTTP 618, outside curl's transient
+        # set; curl's own --retry would sleep as long as a server's Retry-After asks (probe
+        # fetch_retry). A bad digest still fails at once below.
+        fetched=0
+        for attempt in 1 2 3; do
+            if curl -fsSL --connect-timeout 30 --max-time 300 -o "$archive.part" "$url"; then
+                fetched=1
+                break
+            fi
+            [[ $attempt -eq 3 ]] || sleep "$attempt"
+        done
+        if [[ $fetched -eq 0 ]]; then
+            printf 'fetch-tools: %s: 3 attempts failed\n' "$url" >&2
+            exit 1
+        fi
         mv "$archive.part" "$archive"
     fi
     got="$(sha256 "$archive")"

@@ -15,6 +15,17 @@ const version = /def version : String := "([^"]*)"/.exec(
 
 /** @typedef {{ [key: string]: string | Fields }} Fields */
 
+/** The implicit types of YAML 1.2's core schema + PyYAML's YAML 1.1 resolvers (`resolver.py`):
+ * booleans, null, merge + value keys, ints (binary, octal, hex, sexagesimal, `_` separators),
+ * floats, timestamps — each a reading other than a string. */
+const nonString = [
+  /^(?:true|false|yes|no|on|off|y|n|null|~|=|<<)$/i,
+  /^[-+]?(?:[0-9]+|0b[01_]+|0o?[0-7_]+|0x[0-9a-f_]+|(?:0|[1-9][0-9_]*)(?::[0-5]?[0-9])*)$/i,
+  /^[-+]?(?:[0-9][0-9_]*\.[0-9_]*(?:e[-+]?[0-9]+)?|\.[0-9][0-9_]*(?:e[-+]?[0-9]+)?|[0-9][0-9_]*(?::[0-5]?[0-9])+\.[0-9_]*|[0-9]+e[-+]?[0-9]+)$/i,
+  /^(?:[-+]?\.inf|\.nan)$/i,
+  /^[0-9]{4}-[0-9]{1,2}-[0-9]{1,2}(?:(?:[Tt]|[ \t]+)[0-9]{1,2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]*)?(?:[ \t]*(?:Z|[-+][0-9]{1,2}(?::[0-9]{2})?))?)?$/,
+];
+
 /** A value's string, or the reason a YAML parser could read it otherwise. @param {string} v
  * @returns {{ value: string } | { error: string }} */
 export function scalar(v) {
@@ -41,10 +52,8 @@ export function scalar(v) {
     return { error: "a plain value opens with an indicator; quote it" };
   if (v.endsWith(":")) return { error: 'a plain value closes with ":"; quote it' };
   if (v !== v.trimEnd()) return { error: "a plain value with trailing white space" };
-  // YAML 1.2's core schema (+ 1.1's booleans, which PyYAML still reads) types these as non-strings.
-  const nonString =
-    /^(true|false|yes|no|on|off|y|n|null|~|[-+]?[0-9]+|0o[0-7]+|0x[0-9a-f]+|[-+]?(\.[0-9]+|[0-9]+(\.[0-9]*)?)(e[-+]?[0-9]+)?|[-+]?\.inf|\.nan)$/i;
-  if (nonString.test(v)) return { error: "a plain value YAML reads as a non-string; quote it" };
+  if (nonString.some((r) => r.test(v)))
+    return { error: "a plain value YAML reads as a non-string; quote it" };
   return { value: v };
 }
 
@@ -96,8 +105,11 @@ export function frontmatter(text) {
 test("SKILL.md's frontmatter parses as YAML and carries the Agent Skills fields", () => {
   const { fields, errors } = frontmatter(skill);
   const known = ["name", "description", "license", "compatibility", "metadata", "allowed-tools"];
-  for (const key of Object.keys(fields))
+  for (const [key, v] of Object.entries(fields)) {
     if (!known.includes(key)) errors.push(`SKILL.md: ${key}: not an Agent Skills field`);
+    else if (key !== "metadata" && typeof v !== "string")
+      errors.push(`SKILL.md: ${key}: a mapping; the Agent Skills spec reads a string`);
+  }
   /** @param {string} key @param {number} max */
   const text = (key, max) => {
     const v = fields[key];
@@ -129,6 +141,11 @@ test("the subset refuses what YAML reads otherwise and keeps what it reads as te
   assert.deepEqual(one("0.1.0"), { value: "0.1.0" });
   assert.ok("error" in one("yes"));
   assert.ok("error" in one("0x1F"));
+  // PyYAML (YAML 1.1) reads each of these as a date, datetime or int.
+  for (const v of ["2026-12-01", "2026-12-01 10:00:00", "1:30", "0b101", "1_000", "089", "1e5"])
+    assert.ok("error" in one(v), v);
+  for (const v of ["1.2.3", "v0.1", "Apache-2.0 WITH LLVM-exception"])
+    assert.deepEqual(one(v), { value: v });
   assert.ok("error" in one("1.5"));
   assert.ok("error" in one("true"));
   assert.ok("error" in one('"open'));

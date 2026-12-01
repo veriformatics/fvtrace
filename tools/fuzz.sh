@@ -63,6 +63,7 @@ compile() {
 
 build() {
     local prefix modules m obj objs=() t defs flags san hacl
+    lean_pinned || exit 1
     prefix="$(lean --print-prefix)"
     lake build «fvtrace-fuzz» >/dev/null
     san=('-fsanitize=address,undefined' -fno-sanitize-recover=undefined)

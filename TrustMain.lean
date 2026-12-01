@@ -62,20 +62,25 @@ def coreCtorIdxImpl (env : Environment) (c impl : Name) : Bool :=
   | .str t "ctorIdx", some (.defnInfo d), some (.defnInfo v) =>
     match env.find? t with
     | some (.inductInfo i) =>
-      impl == .str c "_impl" && i.ctors.length > 1 && indexes t i.ctors.length d.value &&
-        tagRead v.value
+      impl == .str c "_impl" && i.ctors.length > 1 && !Compiler.LCNF.isRuntimeBuiltinType t &&
+        indexes t i d.value && tagRead v.value
     | _ => false
   | _, _, _ => false
 where
   body : Expr → Expr
     | .lam _ _ b _ => body b
     | e => e
-  /-- The logical side: `T.casesOn … x` whose i-th alternative (under its fields) is literal i. -/
-  indexes (t : Name) (n : Nat) (e : Expr) : Bool :=
+  /-- The logical side: `T.casesOn params motive indices x alts` on the bound value `x` itself
+  (a hand-written one could case on another value), its k-th alternative (under its fields)
+  literal k. -/
+  indexes (t : Name) (i : InductiveVal) (e : Expr) : Bool :=
     let e := body e
     let args := e.getAppArgs
-    e.getAppFn.isConstOf (.str t "casesOn") && args.size ≥ n &&
-      (List.range n).all fun k => body args[args.size - n + k]! == .lit (.natVal k)
+    let major := i.numParams + 1 + i.numIndices
+    let n := i.ctors.length
+    e.getAppFn.isConstOf (.str t "casesOn") && args.size == major + 1 + n &&
+      args[major]! == .bvar 0 &&
+      (List.range n).all fun k => body args[major + 1 + k]! == .lit (.natVal k)
   /-- The compiled side: the object's tag, read from the bound value itself. -/
   tagRead (e : Expr) : Bool :=
     let e := body e

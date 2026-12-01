@@ -65,7 +65,7 @@ Users will interact with fvTrace through a CLI and web-accessible GUI. If fvTrac
 - [x] 1428196 Deferred sweep 8, row `meta-lint-prototype` index in a linked worktree
 - [x] 4a2a157 Deferred sweep 8, trust audit: Lean 4.36 `ctorIdx` implementations (a find of the Lean upgrade, its own gate-change unit before the bump)
 - [ ] Deferred sweep 8, offload rows: `.agent/tool` stale loader, then fetch retry (offload repo, its own gate)
-- [ ] Deferred sweep 8, Lean 4.36.0 upgrade (Renovate PR #6; `deps.md` recipes; built on branch `wt/lean-436`, merged on green)
+- [x] 6099db8 Deferred sweep 8, Lean 4.36.0 upgrade (Renovate PR #6; `deps.md` recipes; built on branch `wt/lean-436`, merged on green)
 - [ ] Deferred sweep 8, close (one `reviewer` over the closing diff: Json = kernel; archive; rules upkeep; full gate)
 - Deferred queue → `.agent/deferred.md`; PROTOTYPE + ITERATE + IMPLEMENT + MAINTAIN history → `.agent/archive/`
 

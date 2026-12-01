@@ -366,7 +366,8 @@ probe_install_dir() {
 
 # tools/fetch-tools.sh retries a failed download: a local server answers the first request for a
 # pinned asset with HTTP 618 (an answer GitHub's release download gave CI runs; outside curl's
-# transient set), then the asset.
+# transient set), the second with 503 + Retry-After: 6000 (no wait that long: 60 s bound), then
+# the asset.
 probe_fetch_retry() {
     local dir="$backup/fetch" plat pid port="" i
     mkdir -p "$dir/srv" "$dir/pkg"
@@ -382,6 +383,10 @@ class H(http.server.SimpleHTTPRequestHandler):
         seen.append(s.path)
         if len(seen) == 1:
             s.send_response(618)
+            s.end_headers()
+        elif len(seen) == 2:
+            s.send_response(503)
+            s.send_header("Retry-After", "6000")
             s.end_headers()
         else:
             super().do_GET()
@@ -403,7 +408,7 @@ srv.serve_forever()' "$dir/srv" "$dir/port" &
         printf 'planted 1.0.0 %s %s http://127.0.0.1:%s/planted-1.0.0.tar.gz\n' "$plat" \
             "$(sha256sum "$dir/srv/planted-1.0.0.tar.gz" | cut -d' ' -f1)" "$port" >>tools/tools.lock
     done
-    allow fetch-retry bash tools/fetch-tools.sh planted
+    allow fetch-retry timeout 60 bash tools/fetch-tools.sh planted
     kill "$pid" 2>/dev/null
     wait "$pid" 2>/dev/null || true
 }
@@ -417,7 +422,7 @@ probe_lean_version() {
     printf '#!/bin/sh\necho "Lean (version 9.9.9, x86_64-unknown-linux-gnu, commit 0, Release)"\n' \
         >"$fake/lean"
     chmod +x "$fake/lean"
-    for stage in lean_build lean_test lean_pure trust; do
+    for stage in lean_build lean_test lean_pure trust c_analyze; do
         expect "lean-version-${stage//_/-}" 'is Lean 9\.9\.9, lean-toolchain pins [0-9]' \
             with_path "$fake" "$stage"
     done
@@ -430,6 +435,9 @@ probe_skill_frontmatter() {
     local copy="$backup/SKILL.md"
     sed 's/^description: .*/description: a: b/' skill/fvtrace/SKILL.md >"$copy"
     expect skill-frontmatter-colon 'SKILL\.md:3: description: a plain value holds ": "' \
+        env FVTRACE_SKILL_MD="$copy" node --test tests/skill/
+    sed 's/^description: .*/description: 2026-12-01/' skill/fvtrace/SKILL.md >"$copy"
+    expect skill-frontmatter-date 'SKILL\.md:3: description: a plain value YAML reads as a non-string' \
         env FVTRACE_SKILL_MD="$copy" node --test tests/skill/
     sed 's/^  fvtrace: .*/  fvtrace: "9.9.9"/' skill/fvtrace/SKILL.md >"$copy"
     expect skill-frontmatter-version 'metadata.fvtrace "9\.9\.9" != Fvtrace/Version.lean' \
@@ -485,6 +493,28 @@ PLANT
     printf 'namespace Fvtrace.Proofs\ntheorem plantedFakeCtorIdx : Spec.PlantedFakeCtorIdx := rfl\nend Fvtrace.Proofs\n' \
         >>Fvtrace/Proofs.lean
     expect trust-ctoridx-pair 'reaches implemented_by Fvtrace.PlantedTag.ctorIdx' trust_build
+
+    # Lean's shape on both sides, but the logical side cases on a constant, not the bound value:
+    # the kernel reads 0 for every value while the compiled tag read gives 1 for `.b`.
+    keep Fvtrace/Version.lean
+    keep Fvtrace/Spec.lean
+    keep Fvtrace/Proofs.lean
+    plant_import
+    cat >>Fvtrace/Version.lean <<'PLANT'
+namespace Fvtrace
+set_option genCtorIdx false in
+inductive PlantedTwo where
+  | a | b
+unsafe def PlantedTwo.ctorIdx._impl (x : PlantedTwo) : Nat := getObjTagNat x
+@[implemented_by PlantedTwo.ctorIdx._impl]
+def PlantedTwo.ctorIdx (_x : PlantedTwo) : Nat := PlantedTwo.casesOn PlantedTwo.a (nat_lit 0) (nat_lit 1)
+end Fvtrace
+PLANT
+    printf 'namespace Fvtrace.Spec\ndef PlantedOtherCase : Prop := Fvtrace.PlantedTwo.ctorIdx .b = 0\nend Fvtrace.Spec\n' \
+        >>Fvtrace/Spec.lean
+    printf 'namespace Fvtrace.Proofs\ntheorem plantedOtherCase : Spec.PlantedOtherCase := rfl\nend Fvtrace.Proofs\n' \
+        >>Fvtrace/Proofs.lean
+    expect trust-ctoridx-case 'reaches implemented_by Fvtrace.PlantedTwo.ctorIdx' trust_build
     lake build Fvtrace «fvtrace-trust» >/dev/null 2>&1
 }
 

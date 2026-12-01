@@ -283,6 +283,7 @@ js_types() {
 # pinned release).
 c_analyze() {
     local rc=0
+    lean_pinned || return 1
     clang --analyze -Xclang -analyzer-werror -I"$(lean --print-prefix)/include" -Ic/hacl \
         -Ic/hacl/include -DKRML_VERIFIED_UINT128 c/fvtrace_digest.c -o /dev/null || rc=1
     clang --analyze -Xclang -analyzer-werror -I"$(lean --print-prefix)/include" \
