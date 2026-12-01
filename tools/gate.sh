@@ -257,7 +257,7 @@ engine_key() {
 trust() { lean_pinned && bash tools/trust.sh; }
 
 prettier_files() {
-    git ls-files -co --exclude-standard -- 'web/*' 'tests/e2e/*' 'tests/engine/*' 'tests/schema/*' 'tests/palette/*' 'tests/renovate/*' 'schema/*' \
+    git ls-files -co --exclude-standard -- 'web/*' 'tests/e2e/*' 'tests/engine/*' 'tests/schema/*' 'tests/palette/*' 'tests/renovate/*' 'tests/skill/*' 'schema/*' \
         'tools/*.mjs' ':(top,glob)*.json' ':(top,glob)*.mjs' ':(top,glob).*.json' '.github/*' |
         grep -v -e '^lake-manifest.json$'
 }
@@ -295,7 +295,7 @@ vendor() { bash tools/vendor-hacl.sh --verify; }
 # The JSON Schema agrees with the decoder on tests/schema/cases/ (Tests/Schema.lean = other half);
 # the GUI palette meets contrast + color-vision floors (tests/palette/); Renovate's regex managers
 # extract the dependencies of their files (tests/renovate/).
-js_test() { node_tests tests/schema/ tests/palette/ tests/renovate/; }
+js_test() { node_tests tests/schema/ tests/palette/ tests/renovate/ tests/skill/; }
 
 e2e() { playwright test; }
 

@@ -58,7 +58,7 @@ Users will interact with fvTrace through a CLI and web-accessible GUI. If fvTrac
 - [x] f41a3a7 Deferred sweep 8, row fetch retry (`tools/fetch-tools.sh`)
 - [x] 322b944 Deferred sweep 8, row lean-bin (project-local elan + the Lean stages' version guard)
 - [x] fbc0c78 Deferred sweep 8, row scale GUI what-if rows on receipts
-- [ ] Deferred sweep 8, row faithfulness sentence
+- [x] 553c081 Deferred sweep 8, row faithfulness sentence
 - [ ] Deferred sweep 8, row skill frontmatter YAML check
 - [ ] Deferred sweep 8, row `Json.parse` fuel diagnostics (D-json contract first)
 - [ ] Deferred sweep 8, row `Tests/Scale` reuse-order error paths

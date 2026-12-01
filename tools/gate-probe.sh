@@ -424,6 +424,18 @@ probe_lean_version() {
 }
 with_path() { PATH="$1:$PATH" "${@:2}"; }
 
+# The skill's frontmatter as agent hosts read it (YAML): an unquoted value holding ": " (a strict
+# parser reads a nested mapping) and a release the binary does not carry each fail js-test.
+probe_skill_frontmatter() {
+    local copy="$backup/SKILL.md"
+    sed 's/^description: .*/description: a: b/' skill/fvtrace/SKILL.md >"$copy"
+    expect skill-frontmatter-colon 'SKILL\.md:3: description: a plain value holds ": "' \
+        env FVTRACE_SKILL_MD="$copy" node --test tests/skill/
+    sed 's/^  fvtrace: .*/  fvtrace: "9.9.9"/' skill/fvtrace/SKILL.md >"$copy"
+    expect skill-frontmatter-version 'metadata.fvtrace "9\.9\.9" != Fvtrace/Version.lean' \
+        env FVTRACE_SKILL_MD="$copy" node --test tests/skill/
+}
+
 probe_filler() {
     keep README.md
     printf '\nThis robust tool helps you simply leverage the results.\n' >>README.md
@@ -944,7 +956,7 @@ probe_dispatch() {
 
 probes=("$@")
 [[ ${#probes[@]} -gt 0 ]] ||
-    probes=(lean_style fanout meta trust capability replay_policy trust_cache audit vendor cli lean_pure palette assets engine examples wasm scale compare release locks dispatch mutate install release_guard release_tmpdir c_headers load ledger fast_engine together empty_inputs layout renovate provision install_dir fetch_retry lean_version leftovers filler ci_gate meta_lint fuzz)
+    probes=(lean_style fanout meta trust capability replay_policy trust_cache audit vendor cli lean_pure palette assets engine examples wasm scale compare release locks dispatch mutate install release_guard release_tmpdir c_headers load ledger fast_engine together empty_inputs layout renovate provision install_dir fetch_retry lean_version skill_frontmatter leftovers filler ci_gate meta_lint fuzz)
 for p in "${probes[@]}"; do
     if ! declare -F "probe_$p" >/dev/null; then
         printf 'unknown probe: %s\n' "$p" >&2

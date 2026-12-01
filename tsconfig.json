@@ -18,6 +18,7 @@
     "tests/engine/**/*.mjs",
     "tests/schema/**/*.mjs",
     "tests/palette/**/*.mjs",
-    "tests/renovate/**/*.mjs"
+    "tests/renovate/**/*.mjs",
+    "tests/skill/**/*.mjs"
   ]
 }
