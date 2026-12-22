@@ -35,7 +35,7 @@ const text = {
   panel: ["ink", "verified"],
 };
 
-void test("text contrast ≥ 4.5:1 (WCAG AA)", () => {
+void test("text contrast at least 4.5:1 (WCAG AA)", () => {
   for (const [fg, bgs] of Object.entries(text)) {
     for (const bg of bgs) {
       const ratio = wcagContrast(color(fg), color(bg));
@@ -46,7 +46,7 @@ void test("text contrast ≥ 4.5:1 (WCAG AA)", () => {
 
 const states = ["verified", "assumption", "conductor", "ink"];
 
-void test("state marks ≥ 3:1 against the panel", () => {
+void test("state marks at least 3:1 against the panel", () => {
   for (const s of states) {
     const ratio = wcagContrast(color(s), color("panel"));
     assert.ok(ratio >= 3, `--${s} on --panel: ${ratio.toFixed(2)}:1 < 3:1`);
@@ -77,7 +77,7 @@ const machado = (m) => (c) => {
   return { mode: "lrgb", r: row(0), g: row(1), b: row(2) };
 };
 
-void test("state hues differ: OKLab ΔE×100 ≥ 15 unsimulated, ≥ 8 under protan + deutan", () => {
+void test("state hues differ: OKLab ΔE×100 at least 15 unsimulated, at least 8 under protan + deutan", () => {
   /** @type {[string, (c: import("culori").Color) => import("culori").Color, number][]} */
   const views = [
     ["unsimulated", (c) => c, 15],

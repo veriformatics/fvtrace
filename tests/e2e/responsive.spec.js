@@ -93,7 +93,7 @@ test("a what-if replaces only the cards whose content changed", async ({ page })
 test("a long board mounts as it comes near, names each position and stays reachable", async ({
   page,
 }) => {
-  // Mounting 300 cards by scrolling: at load ≈ 2.4× on 8 CPUs, 282 were mounted at 60 s.
+  // Mounting 300 cards by scrolling: at load about 2.4× on 8 CPUs, 282 were mounted at 60 s.
   test.setTimeout(180_000);
   web = await serveScale("wide", 300);
   await page.setViewportSize({ width: 1280, height: 800 });

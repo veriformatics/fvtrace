@@ -91,7 +91,7 @@ async function expectTourClear(
   return expectTourClear(page, url, rest, found);
 }
 
-/** Tabs `n` times; names each focused control that shows no focus ring (an outline ≥ 2px or a
+/** Tabs `n` times; names each focused control that shows no focus ring (an outline of 2px+ or a
  * shadow under `:focus-visible`). @param {import("@playwright/test").Page} page @param {number} n
  * @param {{ bare: string[], seen: Set<string> }} [acc] */
 async function focusRings(page, n, acc = { bare: [], seen: new Set() }) {
@@ -363,7 +363,7 @@ test.describe("the synthetic study", () => {
     );
   });
 
-  // UI floor (CLAUDE.md): visible keyboard focus on every control the Tab key reaches.
+  // UI floor (.agent/law/design.md): visible keyboard focus on every control the Tab key reaches.
   test("every control the Tab key reaches shows a focus ring", async ({ page }) => {
     await page.goto(web.url);
     await card(page, "C1").waitFor();
@@ -372,7 +372,7 @@ test.describe("the synthetic study", () => {
     expect(bare).toEqual([]);
   });
 
-  // UI floor (CLAUDE.md): responsive to mobile = no sideways scrolling on a phone, in each view.
+  // UI floor (.agent/law/design.md): responsive to mobile = no phone view scrolls sideways.
   test("a phone shows every view without sideways scrolling", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(web.url);

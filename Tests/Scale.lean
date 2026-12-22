@@ -6,8 +6,8 @@ import Fvtrace.Receipt
 /-!
 Scale (`kernel.md` P-bound, P-evidence): the shapes of `tools/scale.mjs` as `Trace` values, at sizes
 where the list-scanning checker + engine ran for minutes (af5a2f1: `check` on 4,000 wide claims
-29.5 s at load ≈ 26) and the indexed ones take a fraction of a second. A regression shows as this
-area's time (the summary's three slowest); the shapes the forest walk + references made linear
+29.5 s at load about 26) and the indexed ones take a fraction of a second. A regression shows as
+this area's time (the summary's three slowest); the shapes the forest walk + references made linear
 (outcomes, prereqs, whatif) also carry a time bound, 20 s, far above their sub-second run under
 load and far below the minutes the earlier engine took, and whatif a size bound on its envelope.
 -/
@@ -156,8 +156,8 @@ def whatif (n : Nat) : Scenario :=
     overrides := (List.range n).flatMap fun i => [(s!"F{i}", .assumed), (s!"E{i}", .tested)] }
 
 /-- The recorded envelope (`fvtrace eval`) on each shape: every verdict, work row, experiment +
-plan, at sizes where the list-scanning engine ran for minutes (af5a2f1 binary, load ≈ 25: wide
-4,000 101 s; deep 4,000, experiments + exclusions 1,000 each past 900 s). -/
+plan, at sizes where the list-scanning engine ran for minutes (af5a2f1 binary, load about 25:
+wide 4,000 101 s; deep 4,000, experiments + exclusions 1,000 each past 900 s). -/
 def evalTests : TestM Unit := do
   let env := fun (t : Trace) => Evaluate.envelope { trace := t, current := fun _ => true } []
     "digest" .draft

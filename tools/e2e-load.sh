@@ -3,7 +3,7 @@
 #   measure <hogs> — `playwright test` with limits lifted after <hogs> busy loops raise the 1-min load
 #                    average to <hogs>; prints the load seen + the slowest tests (the limits' sizing).
 #   gate <runs>    — `bash tools/gate.sh` <runs> times while busy loops hold the 1-min load at
-#                    ≥ 1.5 × nproc; prints each run's load during e2e. rc 1 = a red run, rc 3 = a run
+#                    1.5 × nproc or more; prints each run's load during e2e. rc 1 = a red run, rc 3 = a run
 #                    whose e2e saw the load dip below 1.5 × nproc (it does not count).
 # Logs → .scratch/e2e-load/. Run it where the load is yours to raise (a shared host slows its other work).
 set -uo pipefail

@@ -349,8 +349,8 @@ function wide() {
   };
 }
 
-/** `n` claims, each needing its own premise + reasoning fact: past `n` ≈ 9,600 a recursion with one
- * frame per claim overflows V8's stack in the page engine (native threads have 8 MB). @param {number} n */
+/** `n` claims, each needing its own premise + reasoning fact: past about 9,600 claims a recursion with
+ * one frame per claim overflows V8's stack in the page engine (native threads have 8 MB). @param {number} n */
 function manyClaims(n) {
   const ids = Array.from({ length: n }, (_, i) => i);
   return {

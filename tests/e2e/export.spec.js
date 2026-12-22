@@ -29,7 +29,7 @@ const engineFailed =
   "This browser cannot run the what-ifs on this page, so it shows the facts as recorded.";
 
 // The page engine's first answer after a load waits on its Worker's start (WebAssembly compile +
-// snapshot decode), which host load stretches past expect's 5 s default: at load ≈ 2.4× on 8 CPUs
+// snapshot decode), which host load stretches past expect's 5 s default: at load 2.4× on 8 CPUs
 // the linked what-ifs of two tests stayed unshown at 5 s and showed on an unchanged rerun. 60 s =
 // `engineStarted`'s bound; a hang still fails within the 90 s test limit.
 const engineAnswer = { timeout: 60_000 };

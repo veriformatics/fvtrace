@@ -487,7 +487,7 @@ if (arg === "cap") {
   // exist from these n on.
   const least = { deep: 2, prereqs: 3 }[shape] ?? 1;
   if (!Number.isInteger(n) || n < least || !dir) {
-    process.stderr.write(`usage: node tools/scale.mjs <shape> <n ≥ ${least}> <dir>\n`);
+    process.stderr.write(`usage: node tools/scale.mjs <shape> <n at least ${least}> <dir>\n`);
     process.exit(2);
   }
   mkdirSync(join(dir, "project"), { recursive: true });

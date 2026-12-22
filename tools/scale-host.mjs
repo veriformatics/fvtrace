@@ -14,7 +14,7 @@ import { cpus, release } from "node:os";
 const [file, every = "1000"] = process.argv.slice(2);
 const interval = Number(every);
 if (!file || !(interval >= 100)) {
-  process.stderr.write("usage: node tools/scale-host.mjs <file> [interval ms ≥ 100]\n");
+  process.stderr.write("usage: node tools/scale-host.mjs <file> [interval ms, at least 100]\n");
   process.exit(2);
 }
 

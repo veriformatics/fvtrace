@@ -1,4 +1,4 @@
-// Flat specificity keeps the GUI's cascade predictable (`CLAUDE.md` UI law).
+// Flat specificity keeps the GUI's cascade predictable (`.agent/law/design.md` quality floor).
 export default {
   extends: ["stylelint-config-standard"],
   rules: {

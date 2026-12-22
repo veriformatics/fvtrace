@@ -11,7 +11,7 @@ export default defineConfig({
   forbidOnly: true,
   retries: 0,
   // Per test, setup hook + fixture teardown: a loaded host stretches every test, e.g.
-  // export.spec.js:76 3.9 s → 33.9 s at load ≈ 2.6× on 8 CPUs; the limit is for hangs, not speed.
+  // export.spec.js:76 3.9 s → 33.9 s at load 2.6× on 8 CPUs; the limit is for hangs, not speed.
   timeout: 90_000,
   reporter: "line",
   use: {

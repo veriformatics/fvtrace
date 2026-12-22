@@ -109,7 +109,7 @@ floor_macos() {
     minos="$(otool -l "$bin" | awk '/LC_BUILD_VERSION/ { b = 1 } b && $1 == "minos" { print $2; exit }')"
     [[ -n "$minos" ]] || die "fvtrace names no minimum macOS (LC_BUILD_VERSION)"
     version_le "$minos" "$macos_min" || die "fvtrace needs macOS $minos, newer than the floor $macos_min"
-    printf 'release: macOS ≥ %s (floor %s)\n' "$minos" "$macos_min"
+    printf 'release: macOS at least %s (floor %s)\n' "$minos" "$macos_min"
 }
 
 # Windows: every DLL ships with Windows (an API set, or a file in System32). A runner has MinGW on

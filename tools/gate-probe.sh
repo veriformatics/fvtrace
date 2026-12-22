@@ -445,7 +445,7 @@ probe_skill_frontmatter() {
 }
 
 # An implemented_by in a proof's closure fails unless it is Lean's own `T.ctorIdx` → its `_impl`
-# tag read (TrustMain `coreCtorIdxImpl`, Lean ≥ 4.36): a hand-written one, and one named like
+# tag read (TrustMain `coreCtorIdxImpl`, Lean 4.36+): a hand-written one, and one named like
 # Lean's on a definition that is no inductive.
 probe_trust_implemented_by() {
     keep Fvtrace/Version.lean
@@ -526,9 +526,11 @@ probe_filler() {
 
 # tools/ci-gate.sh on recorded + stubbed GitHub answers: a job cancelled before any step (no
 # runner) is named so; a job with steps prints its normal line; the wait outlasts a `gh run watch`
-# that returns before the run completes (stub: watch fails, status in_progress once).
+# that returns before the run completes (stub: watch fails, status in_progress once); a second
+# workflow's run that registers after the first read is judged too: green beside the gate's passes,
+# red fails (tests/tools/ci-gate-stub.sh).
 probe_ci_gate() {
-    local stub="$backup/gh-stub" ghstate="$backup/gh-state"
+    local stub="$backup/gh-stub" ghstate="$backup/gh-state" name
     mkdir -p "$stub"
     # shellcheck disable=SC2016 # the stub's own expansions
     printf '#!/usr/bin/env bash\ncase "$1 $2" in\n"run watch") exit 1 ;;\n"run view") n="$(cat %q 2>/dev/null || echo 0)"; echo $((n + 1)) >%q; if [[ $n -ge 1 ]]; then echo completed; else echo in_progress; fi ;;\nesac\n' \
@@ -541,6 +543,13 @@ probe_ci_gate() {
     # shellcheck disable=SC2016 # the inner script's own expansions
     allow ci-wait-early env PATH="$stub:$PATH" bash -c 'source tools/ci-gate.sh; sleep() { :; }
         wait_run 1 && [[ "$(cat "$1")" == 2 ]]' _ "$ghstate"
+    rm -f "$ghstate" "$stub/gh"
+    for name in gh git sleep; do ln -s "$root/tests/tools/ci-gate-stub.sh" "$stub/$name"; done
+    local run=(env PATH="$stub:$PATH" CI_STUB_GIT="$(command -v git)" CI_STUB_STATE="$ghstate"
+        GATE_LEDGER="$backup/ci-ledger.tsv")
+    allow ci-second-green "${run[@]}" CI_STUB_RELEASE=success bash tools/ci-gate.sh probe
+    rm -f "$ghstate"
+    expect ci-second-red 'ci-gate: release run 102 red' "${run[@]}" CI_STUB_RELEASE=failure bash tools/ci-gate.sh probe
     rm -f "$ghstate"
 }
 
@@ -622,7 +631,7 @@ probe_assets() {
 # that the fetched tree does not match, an import the page's loader does not provide, a linker
 # warning outside the accepted two, a changed build step in lakefile.lean (Lake traces no target's
 # own step, so the engine target traces the file; else a cached engine would replay), a link with
-# dlmalloc. Each plant relinks (≈ 1 min); a failed build leaves the embedded engine as it was.
+# dlmalloc. Each plant relinks (about 1 min); a failed build leaves the embedded engine as it was.
 engine_build() { lake build FvtraceEngine 2>&1; }
 
 probe_wasm() {
@@ -915,7 +924,7 @@ probe_ledger() {
     "${lg[@]}" classify same-key product
     expect ledger-same-key $'\tprobe\tsame-key\t' "${lg[@]}" reds
     rm -f -- "$log"
-    # Every stage's closing line names its verdict + wall-clock (CLAUDE.md gate timing).
+    # Every stage's closing line names its verdict + wall-clock (.agent/law/late.md Gate).
     # shellcheck disable=SC2016 # the inner script's own expansions
     allow stage-line bash -c 'source tools/gate.sh; ledger=""; stage planted true | grep -qxE "planted rc=0 [0-9]+\.[0-9]s"'
 }
@@ -1007,7 +1016,7 @@ probe_release_tmpdir() {
 
 # Gate `fuzz` (fvtrace-fuzz replay over tests/fuzz): a planted parser bug + its crash input fail it
 # naming the target + file; a folder naming no target, an emptied target + a run without
-# LEAN_ABORT_ON_PANIC fail it too. The bug plant rebuilds fvtrace-fuzz's closure (≈ 1 min), then
+# LEAN_ABORT_ON_PANIC fail it too. The bug plant rebuilds fvtrace-fuzz's closure (about 1 min), then
 # the restored tree rebuilds + replays clean.
 fuzz_rebuilt() { lake build «fvtrace-fuzz» >/dev/null && fuzz; }
 probe_fuzz() {

@@ -1,6 +1,6 @@
 /* libFuzzer entry for one fuzz target (tools/fuzz.sh builds one binary per target, sanitized).
    -DFVTRACE_FUZZ_TARGET=<name> calls FvtraceFuzz's export fvtrace_fuzz_<name> (FvtraceFuzz.lean):
-   0 = the input met its contract, any other code = a broken property ⇒ abort. -DFVTRACE_FUZZ_PAGE
+   0 = the input met its contract, any other code = a broken property → abort. -DFVTRACE_FUZZ_PAGE
    drives c/page_engine.c's own entries instead (the exported page's bridge), split as the replay
    splits: the bytes before the first NUL = a snapshot, the rest = one request. */
 #include <lean/lean.h>

@@ -53,7 +53,7 @@ def meaningDeps (ci : ConstantInfo) : Array Name :=
   | .inductInfo i => ty ++ i.ctors.toArray
   | _ => ty
 
-/-- Lean ≥ 4.36 implements each inductive's `T.ctorIdx` (its constructor index, defined by
+/-- Lean 4.36+ implements each inductive's `T.ctorIdx` (its constructor index, defined by
 `casesOn`) by the compiler's own `T.ctorIdx._impl := fun … x => getObjTagNat x`, a read of the
 object's tag (`Lean.Meta.Constructions.CtorIdx`): the compiler, already in the trusted base, not a
 hand-written escape. Accepted for exactly that pair, the implementation's body read. -/

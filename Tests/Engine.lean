@@ -68,7 +68,7 @@ def tests : TestM Unit := do
     checkEq "engine: the C3 plan reaches can" st .can
   | other => check "engine: the C3 plan includes its creator" false s!"{repr other}"
   -- A creator's closure step re-adds the creator: without dropping duplicates the list doubles
-  -- every step (fuel = experiments + 1 ⇒ 2^28 entries here).
+  -- every step (fuel = experiments + 1 → 2^28 entries here).
   let many := { follow with experiments := follow.experiments ++ (List.range 24).map fun i =>
     { e4 with id := s!"X{i}", subject := "S" } }
   checkEq "engine: closure stays small with many experiments (no doubling per step)"

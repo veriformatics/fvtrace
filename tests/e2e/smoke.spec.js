@@ -11,7 +11,7 @@ async function axeIds(page) {
 }
 
 test("the GUI loads through fvtrace serve without errors and passes axe", async ({ page }) => {
-  // The full-page axe passes outrun the default on a loaded host (97 s at load ≈ 2.6×, measured
+  // The full-page axe passes outrun the default on a loaded host (97 s at load about 2.6×, measured
   // with six passes; five run now).
   test.setTimeout(300_000);
   const web = await serveFvtrace();

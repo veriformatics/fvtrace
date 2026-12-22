@@ -234,7 +234,7 @@ for shape in "${shapes[@]}"; do
     # P-time's rows: the costliest action + the costliest item of each kind (tools/scale.mjs).
     kinds=()
     while read -r item; do kinds+=("${item%%:*}"); done <"$first/items.txt"
-    # A shape offering no action writes no action.txt (tools/scale.mjs) ⇒ no action rows.
+    # A shape offering no action writes no action.txt (tools/scale.mjs) → no action rows.
     act=()
     [[ -f "$first/action.txt" ]] && act=(action)
     cmds=(check eval "${act[@]}" "${kinds[@]/#/details:}" export)

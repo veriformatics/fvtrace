@@ -38,8 +38,8 @@ for (const name of readdirSync(".claude/rules")
 }
 
 /** A Markdown file's `## ` sections by name, fences read as spec-lint reads them (a `## ` line
- * inside a fence would otherwise end its section, leaving the rest unchecked): ≥ 3 backticks or
- * tildes after ≤ 3 spaces open one (a backtick opener's info string holds no backtick); a line of
+ * inside a fence would otherwise end its section, leaving the rest unchecked): 3 or more
+ * backticks or tildes after ≤ 3 spaces open one (a backtick opener's info string holds no backtick); a line of
  * the opener's character alone, at least as long, closes it.
  * @param {string} text */
 const sections = (text) => {

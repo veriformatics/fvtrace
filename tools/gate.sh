@@ -33,7 +33,7 @@ ledger_begin() {
     ledger_run="$1"
     ledger_date="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     idx="$(mktemp)"
-    # A copy of the index keeps its stat cache, so only changed files are hashed (≈ 0.05 s).
+    # A copy of the index keeps its stat cache, so only changed files are hashed (about 0.05 s).
     ledger_tree="$({ cp -- "$(git rev-parse --git-path index)" "$idx" &&
         GIT_INDEX_FILE="$idx" git add -A && GIT_INDEX_FILE="$idx" git write-tree; } 2>/dev/null)" ||
         ledger_tree=-
@@ -219,8 +219,8 @@ examples() {
 
 # The exported page's engine (WebAssembly, run by the page's loader) answers every differential
 # case byte for byte as the native engine does (`kernel.md` E-wasm); Chromium = e2e engine.spec.js.
-# `node --test` over folders, each holding ≥ 1 `*.test.mjs` (an emptied folder would run nothing
-# and read green).
+# `node --test` over folders, each holding a `*.test.mjs` (an emptied folder would run nothing and
+# read green).
 node_tests() {
     local d
     for d in "$@"; do
