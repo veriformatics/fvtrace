@@ -553,7 +553,9 @@ probe_filler() {
 # runner) is named so; a job with steps prints its normal line; the wait outlasts a `gh run watch`
 # that returns before the run completes (stub: watch fails, status in_progress once); a second
 # workflow's run that registers after the first read is judged too: green beside the gate's passes,
-# red fails (tests/tools/ci-gate-stub.sh).
+# red fails (tests/tools/ci-gate-stub.sh). A run whose only reds got no runner is asked again, each
+# such red classified on the spot (the ledger holds one per attempt + no job twice), 4 attempts at
+# most; one real red beside it → no rerun.
 probe_ci_gate() {
     local stub="$backup/gh-stub" ghstate="$backup/gh-state" name
     mkdir -p "$stub"
@@ -567,7 +569,11 @@ probe_ci_gate() {
         grep -qxF "gate (lean) success 574s"'
     # shellcheck disable=SC2016 # the inner script's own expansions
     allow ci-wait-early env PATH="$stub:$PATH" bash -c 'source tools/ci-gate.sh; sleep() { :; }
-        wait_run 1 && [[ "$(cat "$1")" == 2 ]]' _ "$ghstate"
+        wait_run 1 1 && [[ "$(cat "$1")" == 2 ]]' _ "$ghstate"
+    # shellcheck disable=SC2016 # the inner script's own expansions
+    allow ci-runnerless bash -c 'source tools/ci-gate.sh; real=".jobs |= map(if .name == \"gate (lean)\" then .conclusion = \"failure\" else . end)"
+        [[ "$(runnerless <tests/tools/ci-run.json)" == "portability / build (macos-arm64)" &&
+            -z "$(jq "$real" tests/tools/ci-run.json | runnerless)" ]]'
     rm -f "$ghstate" "$stub/gh"
     for name in gh git sleep; do ln -s "$root/tests/tools/ci-gate-stub.sh" "$stub/$name"; done
     local run=(env PATH="$stub:$PATH" CI_STUB_GIT="$(command -v git)" CI_STUB_STATE="$ghstate"
@@ -575,7 +581,14 @@ probe_ci_gate() {
     allow ci-second-green "${run[@]}" CI_STUB_RELEASE=success bash tools/ci-gate.sh probe
     rm -f "$ghstate"
     expect ci-second-red 'ci-gate: release run 102 red' "${run[@]}" CI_STUB_RELEASE=failure bash tools/ci-gate.sh probe
-    rm -f "$ghstate"
+    rm -f "$ghstate" "$backup/ci-ledger.tsv"
+    # shellcheck disable=SC2016 # the inner script's own expansions
+    allow ci-runner-again "${run[@]}" CI_STUB_RELEASE=success CI_STUB_RUNNERLESS=2 bash -c 'bash tools/ci-gate.sh probe &&
+        bash tools/gate-ledger.sh && [[ "$(cut -f6 "$GATE_LEDGER" | sort | uniq -c | xargs)" == "2 class:flake 3 green 2 red" ]]'
+    rm -f "$ghstate" "$ghstate".*
+    expect ci-runner-never 'ci-gate: release run 102: no runner in 4 attempts' "${run[@]}" CI_STUB_RELEASE=success \
+        CI_STUB_RUNNERLESS=9 bash tools/ci-gate.sh probe
+    rm -f "$ghstate" "$ghstate".*
 }
 
 # tools/meta-lint.mjs (gate `spec`): one plant per shape it holds.
