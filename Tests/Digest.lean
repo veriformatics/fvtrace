@@ -24,6 +24,10 @@ def tests : TestM Unit := do
   for piece in ["ab", "", "c"] do s.update piece.toUTF8
   checkEq "digest: streaming equals one shot" (Digest.hex (← s.finish))
     "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+  let abcd := "88d4266fd4e6338d13b845fcf289579d209c897823b9217da3e161936f031589"
+  s.update "d".toUTF8
+  checkEq "digest: a finished state takes more bytes + gives its digest again"
+    [Digest.hex (← s.finish), Digest.hex (← s.finish)] [abcd, abcd]
   IO.FS.withTempDir fun dir => do
     let sample := ByteArray.mk ((Array.range 300000).map fun i => (i % 251).toUInt8)
     IO.FS.writeBinFile (dir / "sample.bin") sample

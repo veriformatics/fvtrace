@@ -82,11 +82,10 @@ def decode (input : ByteArray) : IO UInt8 := pure <|
   match decodeTrace input with
   | .error _ => 0
   | .ok t =>
-    let text := (Encode.trace t).canonical
-    match decodeTrace text.toUTF8 with
+    match decodeTrace (Encode.trace t).canonical.toUTF8 with
     | .error _ => 1
     | .ok u =>
-      if (Encode.trace u).canonical != text then 2
+      if u != t then 2
       -- The count keeps the check's result live (the compiler drops an unused value).
       else if (Check.violations u).length == (Check.violations t).length then 0 else 3
 
@@ -112,24 +111,27 @@ def request (input : ByteArray) : IO UInt8 := pure <|
           | some (.ok i) => if i.name == r.details.getD "" then 0 else 3
           | _ => 0
 
-/-- The input before its first NUL = a snapshot, the rest = one request (`c/page_engine.c`'s
-split: a NUL inside a what-if must reach the engine). -/
+/-- The input before its first NUL = a snapshot, the rest = one request, as `tools/fuzz/driver.c`
+splits it (a later NUL stays in the request: one inside a what-if must reach the engine). -/
 def splitAtNul (input : ByteArray) : ByteArray × ByteArray := Id.run do
   for i in [0:input.size] do
     if input.get! i == 0 then return (input.extract 0 i, input.extract (i + 1) input.size)
   return (input, .empty)
 
-/-- E-snap + E-request: the page engine loads a snapshot + answers a request (crash-only; the
-driver feeds `c/page_engine.c`, the replay these Lean entries it calls). -/
+/-- E-snap + E-request: the page engine loads a snapshot + answers a request (crash-only). The
+campaign drives the bridge `c/page_engine.c`; this replay, the Lean entries the bridge calls, in the
+driver's order: the request is read only once the snapshot loaded. The bridge itself meets the same
+inputs, as WebAssembly, in `tests/engine/corpus.test.mjs`. -/
 @[export fvtrace_fuzz_page]
 def page (input : ByteArray) : IO UInt8 := pure <|
   let (snapshot, req) := splitAtNul input
-  match String.fromUTF8? snapshot, String.fromUTF8? req with
-  | some s, some r =>
-    match Snapshot.Engine.load s with
-    | .error m => if m.isEmpty then 1 else 0
-    | .ok e => if (e.answer r).2.isEmpty then 2 else 0
-  | _, _ => 0
+  match String.fromUTF8? snapshot with
+  | none => 0
+  | some s =>
+    match Snapshot.Engine.load s, String.fromUTF8? req with
+    | .error m, _ => if m.isEmpty then 1 else 0
+    | .ok e, some r => if (e.answer r).2.isEmpty then 2 else 0
+    | .ok _, none => 0
 
 /-- The FFI shim over HACL* (`c/fvtrace_digest.c`): the input fed in slices of (first byte + 1)
 bytes digests as it does in one update. -/

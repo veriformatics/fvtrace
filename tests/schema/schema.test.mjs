@@ -1,6 +1,7 @@
 // The JSON Schema printed by `fvtrace schema` must give the decoder's verdict on the shared corpus
 // (Tests/Schema.lean holds the decoder to the same file names): `valid-*` validate, `invalid-*`
-// fail; `decoder-only-*` = rules JSON Schema cannot express (1.0 == 1), decoder-rejected alone.
+// fail; `decoder-only-*` = rules that JSON Schema cannot express (1.0 == 1): the schema accepts them,
+// the decoder alone refuses.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
@@ -21,11 +22,11 @@ void test("the corpus covers every verdict", () => {
   assert.ok(files.length >= 30, `${files.length} files`);
   assert.ok(files.some((f) => f.startsWith("valid-")));
   assert.ok(files.some((f) => f.startsWith("invalid-")));
+  assert.ok(files.some((f) => f.startsWith("decoder-only-")));
 });
 
 for (const file of files) {
-  if (file.startsWith("decoder-only-")) continue;
-  const want = file.startsWith("valid-");
+  const want = !file.startsWith("invalid-");
   void test(`schema ${want ? "accepts" : "rejects"} ${file}`, () => {
     /** @type {unknown} */
     const doc = JSON.parse(readFileSync(join(dir, file), "utf8"));

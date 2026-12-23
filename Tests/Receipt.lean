@@ -113,6 +113,45 @@ def tests : TestM Unit := do
       (← reasonsOf
         (mapFact pinned "O5" fun f => { f with text := "Every animal was sampled twice." })
         root "X1") ["statement-changed"]
+    -- A file whose bytes cannot be read is an I/O error that names it, never a verdict; one in a
+    -- folder that cannot be searched reads missing. Permissions bind neither root nor Windows.
+    let entail := root / "proofs" / "Entail.lean"
+    let all := { read := true, write := true, execution := true : IO.AccessRight }
+    let owner := fun (r : IO.AccessRight) => ({ user := r } : IO.FileRight)
+    IO.setAccessRights entail (owner {})
+    if (← (IO.FS.readBinFile entail).toBaseIO) matches .error _ then
+      let result ← (reasonsOf pinned root "EN1").toBaseIO
+      check "receipt: an artifact that cannot be read is an error naming it"
+        (match result with | .error e => count (toString e) "Entail.lean" == 1 | .ok _ => false)
+        (match result with | .error e => toString e | .ok rs => s!"{rs}")
+      IO.setAccessRights (root / "proofs") (owner {})
+      let reasons ← reasonsOf pinned root "EN1"
+      IO.setAccessRights (root / "proofs") (owner all)
+      checkEq "receipt: an artifact in a folder that cannot be searched is missing" reasons
+        ["missing proofs/Entail.lean"]
+    IO.setAccessRights entail (owner all)
+    -- A reuse binds its source's id, subject, kind + text (kernel.md § Receipts), not its evidence
+    -- or its status: a source that is verified again keeps the reuse current.
+    IO.FS.writeFile (root / "proofs" / "Reuse.lean") "theorem reuses : True := trivial\n"
+    let reuse : Fact := { id := "I1", subject := "N", kind := .instantiation, status := .proved,
+                          text := "O3 holds for the new cohort.", route := .lean,
+                          instantiates := some "O3",
+                          evidence := some (evidenceFor "proofs/Reuse.lean") }
+    let (reusing, problems) ← Receipt.pin { base with facts := base.facts ++ [reuse] } root cache
+    checkEq "receipt: a reuse is current after pin"
+      (problems.filter (·.startsWith "I1"), ← reasonsOf reusing root "I1") ([], [])
+    let edits : List (String × (Fact → Fact) × List String) := [
+      ("text", fun f => { f with text := f.text ++ " Revised." }, ["statement-changed"]),
+      ("kind", fun f => { f with kind := .provenance }, ["statement-changed"]),
+      ("subject", fun f => { f with subject := "N" }, ["statement-changed"]),
+      ("status", fun f => { f with status := .tested }, []),
+      ("reason", fun f => { f with why := some "Another reason." }, [])]
+    for (what, edit, want) in edits do
+      checkEq s!"receipt: a reuse whose source gets another {what}"
+        (← reasonsOf (mapFact reusing "O3" edit) root "I1") want
+    checkEq "receipt: a reuse of another source is stale"
+      (← reasonsOf (mapFact reusing "I1" fun f => { f with instantiates := some "O5" }) root "I1")
+      ["statement-changed"]
   checkEq "review: a trace without a record is draft" (← Receipt.reviewState base) .draft
   let reviewed ← Receipt.review base "R. Viewer" (some "First pass.")
   checkEq "review: a fresh record is current" (← Receipt.reviewState reviewed) .reviewed

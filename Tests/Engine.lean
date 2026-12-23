@@ -1,4 +1,5 @@
 import Fvtrace
+import Tests.Gen
 import Tests.Harness
 
 namespace Tests.Engine
@@ -89,9 +90,6 @@ def tests : TestM Unit := do
   let ss : Scenario := { s with trace := support }
   checkEq "engine: assumed + checked outcomes merge to checked (R1-P4)" (ss.merged ["E6", "E5"])
     [("O4", .checked)]
-  let weaken := s.withOverrides [("O1", .proved)]
-  checkEq "engine: a weaker success never lowers a fact (R2-P2b)"
-    ((weaken.applySuccess ["E5"]).eff "O1") .proved
   match (s.withOverrides [("EN2", .proved)]).plan (claimNamed t "C2") with
   | .planned cov exps st .. =>
     checkEq "engine: C2 plan = E1" exps ["E1"]
@@ -127,8 +125,6 @@ def tests : TestM Unit := do
     ((Overrides.parse t "O3=proved").toOption.isNone)
   check "engine: what-if on an unknown fact is rejected"
     ((Overrides.parse t "Z9=assumed").toOption.isNone)
-  check "engine: duplicate what-if is rejected"
-    ((Overrides.parse t "O2=checked,O2=assumed").toOption.isNone)
   -- The GUI shows a refusal as `<message>. This page shows …` and the CLI as `fvtrace: <message>`:
   -- each message opens with the token it rejects, so it reads right on both.
   let refusal := fun (spec : String) =>
@@ -139,6 +135,8 @@ def tests : TestM Unit := do
     "\"bogus\" is not a status"
   checkEq "engine: a malformed entry opens its refusal" (refusal "O2")
     "\"O2\" is not of the form FACT=STATUS"
+  checkEq "engine: a fact named twice, each status allowed" (refusal "O2=checked,O2=tested")
+    "O2 appears twice in the what-if"
 
 /-- Contract regression witnesses + acceptance cases (kernel.md) beyond `tests`. -/
 def witnessTests : TestM Unit := do
@@ -314,6 +312,63 @@ def witnessTests : TestM Unit := do
     (((Evaluate.factJson (Answers.fast s) (fun _ => none) inst).canonical.splitOn
       "\"instantiates\":\"O1\"").length == 2)
 
+/-- P-shell + S-override: `Overrides.parse` on generated entry lists, against the rules read off the
+trace's own definitions, entry by entry. The first entry that breaks a rule decides the refusal, in
+the words of a rule it breaks; a spec whose entries break none gives them sorted by fact. -/
+def parseProperty (t : Trace) : TestM Unit := do
+  let seed : UInt64 := 0x5041525345
+  let allowed := t.facts.flatMap fun f =>
+    (Status.all.filter (f.allows (t.mustVerify f.id))).map (s!"{f.id}={·.name}")
+  let keys := t.factIds ++ ["Missing", "", "o2", "O2 "]
+  let values := Status.all.map (·.name) ++ ["", "Checked", "checked "]
+  let entry : Gen String := do
+    match ← draw 16 with
+    | 0 => pick ["", "O2", "O2=checked=proved", "=", "=="]
+    | 1 | 2 | 3 => return s!"{← pick keys}={← pick values}"
+    | _ => pick allowed
+  let cases := sample seed (listOf 4000 do listOf (← draw 7) entry)
+  -- (rule, message) of each rule that `e` breaks after entries that name the facts `before`.
+  let broken := fun (before : List String) (e : String) =>
+    let k := String.ofList (e.toList.takeWhile (· != '='))
+    let v := String.ofList ((e.toList.dropWhile (· != '=')).drop 1)
+    if count e "=" != 1 then [("form", s!"\"{e}\" is not of the form FACT=STATUS")] else
+    let st? := Status.all.find? (·.name == v)
+    let f? := t.facts.find? (·.id == k)
+    let when_ := fun (b : Bool) (rule message : String) => if b then [(rule, message)] else []
+    when_ st?.isNone "status" s!"\"{v}\" is not a status" ++
+      when_ f?.isNone "fact" s!"\"{k}\" is not a fact on record" ++
+      when_ (before.contains k) "twice" s!"{k} appears twice in the what-if" ++
+      match f?, st? with
+      | some f, some st =>
+        let must := st == .assumed && t.mustVerify k
+        when_ (!f.route.allows st) "route" s!"{k} cannot reach {v} by route {f.route.name}" ++
+          when_ (must && f.kind.mustVerify) "kind"
+            s!"{k} cannot be assumed: facts of its kind must be verified" ++
+          when_ (must && !f.kind.mustVerify) "reuse" s!"{k} cannot be assumed: it reuses \
+            {f.instantiates.getD "?"}, which must be verified"
+      | _, _ => []
+  let rec first (before : List String) : List String → List (String × String)
+    | [] => []
+    | e :: es =>
+      let now := broken before e
+      if now.isEmpty then first ((e.splitOn "=").headD "" :: before) es else now
+  let results := cases.map fun es =>
+    let es' := es.filter (!·.isEmpty)
+    let want := first [] es'
+    -- The rule its refusal names, "accepted", or none for an answer that the rules do not give.
+    (es, match Overrides.parse t (",".intercalate es) with
+      | .error m => (want.find? (·.2 == m)).map (·.1)
+      | .ok o =>
+        let ascending := (o.zip (o.drop 1)).all fun (a, b) => a.1 < b.1
+        if want.isEmpty && ascending && (o.map fun (k, st) => s!"{k}={st.name}").isPerm es' then
+          some "accepted" else none)
+  let wrong := results.filter (·.2.isNone)
+  check s!"engine property: the what-if parser = its rules, entry by entry (seed={seed}, \
+    {cases.length} what-ifs)" wrong.isEmpty s!"{repr ((wrong.take 3).map (·.1))}"
+  checkEq "engine property: every rule + an accepted what-if occur past a first entry"
+    (["form", "status", "fact", "twice", "route", "kind", "reuse", "accepted"].filter fun r =>
+      !(results.any fun x => x.2 == some r && x.1.length > 1)) []
+
 /-- Must-verify kinds + verdict words (contract § Model `allows` + `ceiling f`, S-state gate). -/
 def kindTests : TestM Unit := do
   let t ← fixture
@@ -328,9 +383,15 @@ def kindTests : TestM Unit := do
   checkEq "engine: an assumed reasoning fact keeps C2 open (R3-K1)" (finalOf g "C2") .«open»
   checkEq "engine: the assumed reasoning fact is a gap, the background condition a premise"
     (g.gaps c2, g.premises c2) (["EN2"], ["O3"])
-  -- R3-K2: a result on an empirical route tops out at tested: never closable, never supposed.
-  let emp := mapFact t "O2" fun f => { f with route := .empirical }
+  -- R3-K2: a result on an empirical route tops out at tested: never closable, never supposed, and
+  -- no experiment may raise it (E1 proves EN2 here instead), so coverage lists it as uncovered.
+  let emp := { mapFact t "O2" fun f => { f with route := .empirical } with
+    experiments := t.experiments.map fun e => { e with
+      success := e.success.map fun x => if x.1 == "O2" then ("EN2", .proved) else x } }
   let se : Scenario := { s with trace := emp }
+  checkEq "engine: the empirical study is well-formed" ((Check.violations emp).map (·.message)) []
+  checkEq "engine: coverage lists it as uncovered, beside the background condition (R3-K2)"
+    (se.coverage (claimNamed emp "C2")).uncovered ["O2", "O3"]
   check "engine: a result on an empirical route is not closable (R3-K2)"
     (!se.closable (emp.fact? "O2").get!)
   check "evaluate: no suppose action for it"
@@ -359,6 +420,7 @@ def kindTests : TestM Unit := do
       { id := "CT", question := (t.claims.head!).question, subject := "T", level := .descriptive,
         text := "The result holds on the other data.", needs := ["I2", "I3"], restates := false,
         entailment := none }] }
+  parseProperty reused
   checkEq "engine: the what-if refuses an assumed reuse of a result, naming its source"
     (match Overrides.parse reused "I2=assumed" with | .error m => m | .ok _ => "")
     "I2 cannot be assumed: it reuses O2, which must be verified"

@@ -461,7 +461,7 @@
           },
           {
             "path": "Tests/Server.lean",
-            "sha256": "12ab161d5e2ae28d9b58d6e5671bf93f7f3313898a077aa476b091133bae014f",
+            "sha256": "19ee38d41ddf76d317c2e17a16f21845b0ef6c748f8083f7d72d53981e61f0ed",
             "role": "tests"
           }
         ],
@@ -490,7 +490,7 @@
           },
           {
             "path": "Tests/Receipt.lean",
-            "sha256": "63639630336c435622fe77ab8f81d9a50b85f78c5a86dc0ede05003eb0e90cb4",
+            "sha256": "73fd44dd410d529c77a26a0ef67bae0e61b5d631a5c8fd8f6a11188b3a32efc5",
             "role": "tests"
           }
         ],

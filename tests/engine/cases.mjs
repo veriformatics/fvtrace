@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 
 export const root = new URL("../../", import.meta.url);
 const testsBin = fileURLToPath(new URL(".lake/build/bin/fvtrace-tests", root));
-const bin = fileURLToPath(new URL(".lake/build/bin/fvtrace", root));
+export const bin = fileURLToPath(new URL(".lake/build/bin/fvtrace", root));
 
 /** `fvtrace export --html` of the synthetic study, pinned in a temporary project + data folder:
  * the page a user gets. @returns {string} the page's HTML */
@@ -40,7 +40,7 @@ export function exportedPage() {
 const statuses = ["proved", "checked", "assumed", "tested", "open", "violated"];
 
 /** mulberry32: the same seed gives the same cases. @param {number} seed */
-function random(seed) {
+export function random(seed) {
   let a = seed >>> 0;
   return () => {
     a = (a + 0x6d2b79f5) >>> 0;
@@ -108,6 +108,19 @@ export const pageCase = (html) => ({
     "ZZ=proved",
   ],
 });
+
+/** An export of the engine's instance as a function on numbers (a pointer or a length).
+ * @param {WebAssembly.Exports} exports @param {string} name
+ * @returns {(...args: number[]) => number} */
+export function call(exports, name) {
+  const f = exports[name];
+  if (typeof f !== "function") throw new Error(`no ${name}`);
+  return (...args) => {
+    /** @type {unknown} */
+    const r = Reflect.apply(f, undefined, args);
+    return typeof r === "number" ? r : 0;
+  };
+}
 
 /** The page's engine block (base64 gzip). @param {string} html */
 export const engineOfPage = (html) =>

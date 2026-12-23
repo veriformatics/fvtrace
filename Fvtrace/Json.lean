@@ -107,7 +107,7 @@ termination_by b.size - j
 
 /-- `string` with escapes: each plain run copied whole (byte by byte, a 16 MiB snapshot's trace
 string took a quarter of the page engine's start-up), escapes decoded, raw control characters
-rejected. -/
+rejected. `parse` validated the input as UTF-8, so the last test of the bytes never fails there. -/
 def stringSlow (b : ByteArray) (i : Nat) : Result String := Id.run do
   let mut out := ByteArray.empty
   let mut j := i + 1
@@ -153,9 +153,9 @@ def stringSlow (b : ByteArray) (i : Nat) : Result String := Id.run do
       | _ => return fail j "invalid escape"
   return fail i "unterminated string"
 
-/-- A string token starting at the opening quote `i`; raw bytes are copied (the whole input was
-UTF-8-validated): a token without escapes is one slice of the input, any other is decoded by
-`stringSlow`, raw control characters rejected. -/
+/-- A string token starting at the opening quote `i`; raw bytes are copied: a token without escapes
+is one slice of the input, any other is decoded by `stringSlow`, raw control characters rejected.
+`parse` validated the input as UTF-8, so a slice between two ASCII bytes always decodes there. -/
 def string (b : ByteArray) (i : Nat) : Result String :=
   let e := plainEnd b (i + 1)
   if b[e]? == some 34 then

@@ -313,13 +313,14 @@ engine() { node_tests tests/engine/; }
 fuzz() { LEAN_ABORT_ON_PANIC=1 .lake/build/bin/fvtrace-fuzz replay tests/fuzz; }
 
 # What the engine stage reads, by name + content: the page's engine, its loader + worker, the native
-# binaries it is compared with, its tests, their traces + pinned projects, Node's version. The fast
-# gate skips the stage while this key equals its last pass's; the full gate always runs it. An input
-# that cannot be read → no key (rc 1), so nothing is skipped.
+# binaries it is compared with, its tests, their traces + pinned projects, the page target's fuzz
+# inputs, the published schema, Node's version. The fast gate skips the stage while this key equals
+# its last pass's; the full gate always runs it. An input that cannot be read → no key (rc 1), so
+# nothing is skipped.
 engine_key() {
     local files sums
     mapfile -d '' -t files < <(git ls-files -z -co --exclude-standard -- web/engine.js web/worker.js \
-        tests/engine tests/fixtures examples .node-version)
+        tests/engine tests/fixtures tests/fuzz/page examples schema .node-version)
     [[ ${#files[@]} -gt 0 ]] || return 1
     sums="$(sha256sum -- "${files[@]}" .lake/build/wasm/engine.b64 .lake/build/bin/fvtrace \
         .lake/build/bin/fvtrace-tests)" || return 1

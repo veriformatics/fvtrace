@@ -253,6 +253,36 @@ def nativeTests : TestM Unit := do
     let reused ← answerBody { c with cached := true } (← IO.mkRef planted) (← Std.Mutex.new {}) none
       (requestOf none)
     checkEq "server: cached reuses a recorded digest" (receiptCurrent reused "O1") (some false)
+    -- P-cache + V-serve, on one running server: a change of the evidence alone, then of a replay
+    -- notice alone (the review digest skips it), reaches the next answer + its view; a page that
+    -- still shows the view before is told so.
+    let viewOf := fun (r : Reply) => r.headers.lookup "X-Fvtrace-View"
+    let replaying := fun (failed : Option ReplayFailure) => mapFact pinned "O1" fun f =>
+      { f with evidence := f.evidence.map ({ · with
+        replay := some { command := ["true"], failed } }) }
+    let steps : List (String × IO Unit) := [
+      ("pinned evidence", Cli.writeTrace c.target.trace (replaying none)),
+      ("edited evidence", IO.FS.writeFile real (proof ++ "-- edited\n")),
+      ("restored evidence", IO.FS.writeFile real proof),
+      ("a new notice", Cli.writeTrace c.target.trace
+        (replaying (some { date := "2026-12-01", reason := "timeout" }))),
+      ("another notice", Cli.writeTrace c.target.trace
+        (replaying (some { date := "2026-12-01", reason := "exit 7" })))]
+    let mut before ← ask none
+    for (what, act) in steps do
+      act
+      let shown := viewOf before
+      let after ← ask none
+      let fresh ← answerBody c (← IO.mkRef {}) (← Std.Mutex.new {}) none (requestOf none)
+      check s!"server: {what} = a new server's answer, under another view"
+        (after.status.toCode == 200 && after.body == fresh.body && after.body != before.body &&
+          (viewOf after).isSome && viewOf after == viewOf fresh && viewOf after != shown)
+        s!"{shown} → {viewOf after}"
+      let details ← answerBody c cache kept shown
+        (some "{\"whatif\":\"\",\"details\":\"fact:O1\"}".toUTF8)
+      checkEq s!"server: details for the view before {what} = 409 view"
+        (details.status.toCode, problemKind details) (409, some "view")
+      before := after
     let r ← ask (some "O3=proved")
     checkEq "server: a what-if above the route" (r.status.toCode, problemKind r)
       (400, some "what-if")

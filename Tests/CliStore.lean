@@ -527,7 +527,7 @@ def linkTests : TestM Unit := do
     checkEq "store: a PWD that is no link keys on the real path" plain real
     unlink cur
     -- A folder right under the root: Lean's `/` doubles the root's separator (`//usr`), which must
-    -- not read as a link (reviewer-3 R4).
+    -- not read as a link.
     let top : System.FilePath := "/usr"
     if ← top.isDir then
       let (_, a, _) ← run env ["path", "--project", "/usr"]

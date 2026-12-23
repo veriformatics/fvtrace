@@ -119,17 +119,18 @@ def checkTests : TestM Unit := do
     ["ids declared more than once: C"]
   let twice := { wide 10000 with
     claims := (wide 10000).claims ++
-      (wide 10000).claims.map fun c => { c with entailment := none } }
-  checkEq "scale: 10,000 ids declared twice → listed in the order of their second declaration"
-    ((Check.violations twice).filter (·.rule == .ids) |>.map (·.message.length))
-    [("ids declared more than once: " ++
-      ", ".intercalate ((List.range 10000).map (s!"C{·}"))).length]
+      (wide 10000).claims.reverse.map fun c => { c with entailment := none } }
+  check "scale: 10,000 ids declared twice → listed in the order of their second declaration"
+    ((Check.violations twice).filter (·.rule == .ids) |>.map (·.message) |> (· ==
+      ["ids declared more than once: " ++
+        ", ".intercalate ((List.range 10000).reverse.map (s!"C{·}"))]))
   -- Statement manifests read claims + facts through the indexes as well.
   let t := wide 10000
   let L := Lookups.fast t
   checkEq "scale: 10,000 entailment manifests name their claim"
     ((t.facts.filter (·.kind == .entailment)).filter (fun f =>
-      (Receipt.factManifest L f).canonical.startsWith "{\"claim\"")).length 10000
+      (Receipt.factManifest L f).canonical.startsWith
+        ("{\"claim\":{\"id\":\"C" ++ (f.id.drop 1).toString ++ "\""))).length 10000
 
 /-- The array at `key` of a JSON object (empty when absent). -/
 def items (v : Json.Value) (key : String) : List Json.Value :=
@@ -189,11 +190,16 @@ def evalTests : TestM Unit := do
   let xs := items e "experiments"
   checkEq "eval-scale: experiments → every experiment lights one claim"
     (xs.filter (field · "lights" == some (.num 1))).length n
-  checkEq "eval-scale: experiments → every even one breaks one claim"
-    (xs.filter (field · "breaks" == some (.num 1))).length (n / 2)
-  checkEq "eval-scale: experiments → order: lights, clears, cheaper effort, then id"
-    ((xs.headD .null |> (field · "id")), (xs.getLast? |>.bind (field · "effort")))
-    (some (.str "R0"), some (.str "months"))
+  -- R_i takes the i % 4th cheapest effort + breaks its claim for even i; all light one claim.
+  let breaking := fun (i : Nat) => field (xs.getD i .null) "breaks"
+  let ranked := (List.range 4).flatMap fun effort =>
+    (((List.range n).filter (· % 4 == effort)).map fun i => (s!"R{i}", i % 2 == 0)).mergeSort
+      fun a b => a.1 ≤ b.1
+  check "eval-scale: experiments → cheaper effort first, then id"
+    (xs.map (field · "id") == ranked.map fun (id, _) => some (.str id))
+    s!"{repr (xs.take 3)}"
+  check "eval-scale: experiments → every even one breaks one claim, an odd one none"
+    (ranked.zipIdx.all fun ((_, even), at_) => breaking at_ == some (.num (if even then 1 else 0)))
   checkEq "eval-scale: experiments → each claim's plan = planned, conditional (the envelope)"
     ((items e "claims").filter fun c => (field c "plan").any fun p =>
       field p "result" == some (.str "planned") && field p "state" == some (.str "conditional")
@@ -211,8 +217,12 @@ def evalTests : TestM Unit := do
   let e := env (exclusions n)
   let work := items e "work"
   checkEq "eval-scale: exclusions → rows: every E_i + the open F_i" work.length (n + n / 2)
-  checkEq "eval-scale: exclusions → the odd E_i unlock their claim"
-    (work.filter (items · "unlocks" != [])).length (n / 2)
+  checkEq "eval-scale: exclusions → the odd E_i unlock their claim, no other row one"
+    (work.filter fun w =>
+      let name := text w "fact"
+      let i := (name.drop 1).toString
+      items w "unlocks" != if name.startsWith "E" && i.toNat! % 2 == 1 then [.str ("C" ++ i)]
+        else []).length 0
   checkEq "eval-scale: exclusions → every claim open, the subject consistent"
     (count e "open", (items e "subjects").map (field · "valid"))
     (some (.num n), [some (.bool true)])

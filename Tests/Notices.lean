@@ -42,6 +42,14 @@ def notice (date reason : String) : J := .obj [("date", .str date), ("reason", .
 def withNotice (value : J) (n : Option J) (collection := "facts") (position := 0) : J :=
   editReplay value (put · "failed" n) collection position
 
+/-- `value` without its fact's statement digest: a `pin` then rewrites the trace, so what is read
+afterwards went through the decoder + the encoder (`pin` skips a write that changes nothing). -/
+def unbound (value : J) : J :=
+  editRecord value "facts" 0 fun f => editPath f ["evidence"] (put · "statementDigest" none)
+
+def bound (value : J) : Bool :=
+  atPath ((items (member value "facts")).getD 0 .null) ["evidence", "statementDigest"] != .null
+
 def has (text sub : String) : Bool := count text sub > 0
 
 def write (path : System.FilePath) (value : J) : IO Unit :=
@@ -117,20 +125,20 @@ def codecTests : TestM Unit := withFixture fun f => do
     for reason in ["timeout", "cannot start", "exit 1", "exit 255", "exit 4294967295",
         "output changed"] do
       let n := notice date reason
-      let value := withNotice f.pinned (some n)
-      write f.trace value
+      write f.trace (unbound (withNotice f.pinned (some n)))
       let (rc, _, err) ← f.run ["pin"]
       let actual ← readJson f.trace
       check s!"notices codec: round-trip {date}/{reason}"
-        (rc == 0 && member (replayOf actual) "failed" == n) err
+        (rc == 0 && bound actual && member (replayOf actual) "failed" == n) err
   for i in [:64] do
     let code := 1 + (1664525 * (i + 1) + 1013904223) % 4294967295
     let date := ["0000-01-01", "2024-02-29", "9999-12-31"].getD (i % 3) "2026-10-31"
     let n := notice date s!"exit {code}"
-    write f.trace (withNotice f.pinned (some n))
+    write f.trace (unbound (withNotice f.pinned (some n)))
     let (rc, _, err) ← f.run ["pin"]
+    let actual ← readJson f.trace
     check s!"notices codec property: generated exit code {code} round-trips"
-      (rc == 0 && same (member (replayOf (← readJson f.trace)) "failed") n) err
+      (rc == 0 && bound actual && same (member (replayOf actual) "failed") n) err
   let invalid := [("extra", .obj [("date", .str "2026-10-31"), ("reason", .str "exit 1"),
       ("extra", .bool true)]), ("missing-date", .obj [("reason", .str "timeout")]),
     ("missing-reason", .obj [("date", .str "2026-10-31")]), ("null", .null),
@@ -151,11 +159,11 @@ def codecTests : TestM Unit := withFixture fun f => do
       \"text\":\"Not both.\",\"status\":\"open\",\"route\":\"lean\",\
       \"evidence\":{\"summary\":\"Relation.\",\"replay\":{\"command\":[\"no-run\"],\
       \"failed\":{\"date\":\"2026-10-31\",\"reason\":\"timeout\"}}}}"
-  let value := put f.pinned "exclusions" (some (.arr [x]))
-  write f.trace value
+  write f.trace (unbound (put f.pinned "exclusions" (some (.arr [x]))))
   let (rc, _, err) ← f.run ["pin"]
+  let actual ← readJson f.trace
   check "notices codec: exclusion round-trip"
-    (rc == 0 && member (replayOf (← readJson f.trace) "exclusions") "failed" ==
+    (rc == 0 && bound actual && member (replayOf actual "exclusions") "failed" ==
       notice "2026-10-31" "timeout") err
 
 /-- `act`'s result + the days a stamp it writes may carry: the day before it starts and the day
@@ -588,7 +596,7 @@ def refusalTests : TestM Unit := withFixture fun f => do
       (rc == 2 && (← IO.FS.readBinFile f.trace) == before &&
         events.length == beforeLog.length + 1) ((out.take 250).toString ++ err)
 
-/-- reviewer-1 boundaries: concurrent appends, a blank log line, a trace reached by a link. -/
+/-- Concurrent appends, a blank log line, a trace reached by a link. -/
 def boundaryTests : TestM Unit := withFixture fun f => do
   -- 12 writers × 6 events of 120 KB each: a line longer than a stream buffer reaches the file in
   -- several writes, so unserialized appends interleave.

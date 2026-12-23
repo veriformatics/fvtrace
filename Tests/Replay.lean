@@ -1,4 +1,5 @@
 import Fvtrace
+import Tests.Gen
 import Tests.Harness
 
 namespace Tests.Replay
@@ -53,6 +54,36 @@ def pureTests : TestM Unit := do
   check "replay: a deadline expires at its millisecond, not before"
     (Replay.expired 2005 2005 && !Replay.expired 2004 2005)
   checkEq "replay: the deadline is checked every 20 ms" Replay.pollMs 20
+  -- The tail = the longest end of the text that fits, whole characters alone: over texts of mixed
+  -- widths, each cut where the reader cuts it (the tail + 3 bytes).
+  let seed : UInt64 := 0x5441494C
+  let short := 400
+  let texts := sample seed (listOf 300 do
+    let n := Replay.tailBytes - 12 + (← draw 24)
+    let ending ← listOf short (pick ['a', 'é', '€', '😀', '\n'])
+    -- Padding brings the text's bytes to about n, so that cuts land on every byte of a character.
+    let bytes := (String.ofList ending).utf8ByteSize
+    let front ← pick ["", "é", "€", "😀", "x€", "xx😀"]
+    return front ++ "".pushn 'x' (n - bytes) ++ String.ofList ending)
+  let suffix := fun (s : String) => Id.run do
+    let mut kept : List Char := []
+    let mut size := 0
+    for c in s.toList.reverse do
+      if size + c.utf8Size > Replay.tailBytes then break
+      kept := c :: kept
+      size := size + c.utf8Size
+    return String.ofList kept
+  let read := fun (b : ByteArray) => b.extract (b.size - (Replay.tailBytes + 3)) b.size
+  let wrong := texts.filter fun s => Replay.decodeTail (read s.toUTF8) != suffix s
+  let cut := texts.filter fun s => (suffix s).utf8ByteSize < min Replay.tailBytes s.utf8ByteSize
+  check s!"replay property: the tail = the last whole characters that fit (seed={seed}, \
+    {texts.length} texts, {cut.length} cut inside a character)" (wrong.isEmpty && cut.length > 0)
+    s!"{wrong.length} wrong"
+  let broken := texts.filter fun s =>
+    let b := read s.toUTF8
+    let b := b.set! (b.size - 1 - s.length % 2000) 0xFF
+    Replay.decodeTail b != "(not UTF-8)"
+  checkEq "replay property: a tail holding a byte that no UTF-8 text holds says so" broken.length 0
 
 /-- `t` with fact `id`'s replay set to `r`. -/
 def setReplay (t : Trace) (id : String) (r : Replay) : Trace :=

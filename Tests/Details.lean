@@ -51,9 +51,17 @@ def oracles (name : String) (sc : Scenario) : TestM Unit := do
   let all := Evaluate.completeWith sc A [] "digest" .draft
   checkEq s!"details ({name}): complete carries the envelope" (field all "envelope")
     (some (Evaluate.envelope sc [] "digest" .draft))
-  checkEq s!"details ({name}): complete lists every experiment, claim + fact"
-    (match field all "items" with | some (.arr xs) => xs.length | _ => 0)
-    (t.experiments.length + t.claims.length + t.facts.length)
+  let ids := (R.experimentOrder ()).map (s!"experiment:{·.id}") ++
+    t.claims.map (s!"claim:{·.id}") ++ t.facts.map (s!"fact:{·.id}")
+  -- An item = its details without the header that every details answer repeats.
+  let header := ["schema", "mode", "overrides", "trace"]
+  let want := ids.map fun id => (detailsOf sc id).toOption.map fun d =>
+    Value.obj ((fields d).filter fun (k, _) => !header.contains k)
+  let got := match field all "items" with | some (.arr xs) => xs.map some | _ => []
+  let wrong := (ids.zip (got.zip want)).filter fun (_, g, w) => g != w
+  check s!"details ({name}): complete = each ranked experiment, claim + fact with its details"
+    (got.length == ids.length && wrong.isEmpty && want.all (·.isSome))
+    s!"{got.length} of {ids.length} items, wrong: {repr ((wrong.take 5).map (·.1))}"
 
 /-- What must run before each experiment (`kernel.md` § Experiments), from its own definition: each
 `requires` edge + the creator of a prospective subject before every experiment on it, except those

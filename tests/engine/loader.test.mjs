@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { EngineError, startEngine } from "../../web/engine.js";
-import { engineOfPage, exportedPage, root, snapshotOfPage } from "./cases.mjs";
+import { call, engineOfPage, exportedPage, root, snapshotOfPage } from "./cases.mjs";
 
 const html = exportedPage();
 const block = engineOfPage(html);
@@ -20,17 +20,6 @@ void test("the engine block is gzip with no time, name or comment", () => {
   assert.equal((gz[3] ?? 0xff) & 0x1c, 0, "FLG: no extra field, name or comment");
   assert.equal(gz.readUInt32LE(4), 0, "MTIME = 0");
 });
-
-/** @param {WebAssembly.Exports} real @param {string} name @returns {(...args: number[]) => number} */
-function call(real, name) {
-  const f = real[name];
-  if (typeof f !== "function") throw new Error(`no ${name}`);
-  return (...args) => {
-    /** @type {unknown} */
-    const r = Reflect.apply(f, undefined, args);
-    return typeof r === "number" ? r : 0;
-  };
-}
 
 /** Starts the engine through a recording proxy of its exports; evaluate call number `nullAt`
  * (1-based) answers NULL. @param {number} [nullAt] */

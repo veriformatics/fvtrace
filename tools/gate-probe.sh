@@ -431,8 +431,8 @@ probe_install_dir() {
 }
 
 # tools/fetch-tools.sh retries a failed download: a local server answers the first request for a
-# pinned asset with HTTP 618 (an answer GitHub's release download gave CI runs; outside curl's
-# transient set), the second with 503 + Retry-After: 6000 (no wait that long: 60 s bound), then
+# pinned asset with HTTP 618 (GitHub's release download can give it; outside curl's transient set),
+# the second with 503 + Retry-After: 6000 (no wait that long: 60 s bound), then
 # the asset.
 probe_fetch_retry() {
     local dir="$backup/fetch" plat pid port="" i
@@ -811,7 +811,7 @@ probe_assets() {
 
 # The page engine build (fvtrace-wasm, run by `lake build FvtraceEngine`): a pinned manifest digest
 # that the fetched tree does not match, an import the page's loader does not provide, a linker
-# warning outside the accepted two, a changed build step in lakefile.lean (Lake traces no target's
+# warning, a changed build step in lakefile.lean (Lake traces no target's
 # own step, so the engine target traces the file; else a cached engine would replay), a link with
 # dlmalloc. Each plant relinks (about 1 min); a failed build leaves the embedded engine as it was.
 engine_build() { lake build FvtraceEngine 2>&1; }
@@ -1263,7 +1263,7 @@ probe_fast_engine() {
     key="$(bash -c 'source tools/gate.sh; engine_key')" || return 1
     allow fast-engine-key-stable "${same[@]}" "$key"
     for f in tests/engine/loader.test.mjs examples/synthetic/project/proofs/Contrast.lean \
-        .lake/build/wasm/engine.b64 .lake/build/bin/fvtrace; do
+        tests/fuzz/page/plan schema/trace.schema.json .lake/build/wasm/engine.b64 .lake/build/bin/fvtrace; do
         keep "$f"
         printf '// planted\n' >>"$f"
         expect "fast-engine-key-${f##*/}" 'engine inputs changed' "${same[@]}" "$key"
