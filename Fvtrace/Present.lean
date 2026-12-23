@@ -17,11 +17,9 @@ def State.verdict : State → String
 
 namespace Scenario
 
-/-- Quoted items with `; ` between them. -/
-def joinParts : List String → List String
-  | [] => []
-  | [q] => [q]
-  | q :: qs => q :: "; " :: joinParts qs
+/-- Quoted items with `; ` between them (`List.intersperse` compiles to a loop: one frame per
+premise would overflow the page engine's stack). -/
+def joinParts (qs : List String) : List String := qs.intersperse "; "
 
 /-- A claim's sentence pieces from its final state + premise ids: verbatim claim + premise texts
 (`Assuming “p₁”; “p₂”: text` for a conditional claim); the sentence is their concatenation. -/

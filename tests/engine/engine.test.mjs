@@ -9,10 +9,9 @@ import {
   cases,
   engineOfPage,
   exportedPage,
-  nativeAnswers,
   nativeRequests,
+  pageCase,
   requestsFor,
-  snapshotOfPage,
   specOf,
 } from "./cases.mjs";
 
@@ -21,24 +20,22 @@ const isRecord = (v) => typeof v === "object" && v !== null && !Array.isArray(v)
 
 const seed = Number(process.env["FVTRACE_ENGINE_SEED"] ?? "20261022");
 
-void test("the exported page's engine answers every case as the native engine does", async () => {
+/** Fails unless the page's engine answered `want`, naming where the texts part.
+ * @param {string} got @param {string} want @param {string} where */
+function same(got, want, where) {
+  if (got === want) return;
+  let at = 0;
+  while (at < got.length && got[at] === want[at]) at++;
+  const near = (/** @type {string} */ t) => JSON.stringify(t.slice(at, at + 60));
+  assert.fail(`${where}: answers differ at ${at}: wasm ${near(got)} vs native ${near(want)}`);
+}
+
+void test("the exported page's engine answers every request as the native engine does", async () => {
   const html = exportedPage();
   const base64 = engineOfPage(html);
-  const all = [
-    {
-      name: "the exported page's own snapshot",
-      snapshot: snapshotOfPage(html),
-      specs: [
-        "",
-        "O2=checked,EN2=proved",
-        "O3=checked,O2=checked,EN2=proved",
-        "R1=violated",
-        "ZZ=proved",
-      ],
-    },
-    ...cases(seed),
-  ];
+  const all = [pageCase(html), ...cases(seed)];
   let answers = 0;
+  let expansions = 0;
   // A panic (`fd_write`, routed to the console) returns a default value, which may still give the
   // native answer: equal bytes alone would miss it.
   /** @type {string[]} */
@@ -53,61 +50,6 @@ void test("the exported page's engine answers every case as the native engine do
       if (!engine) throw new Error("no engine");
       const problem = engine.load(c.snapshot);
       if (problem !== null) {
-        assert.equal(problem, nativeAnswers(c.snapshot, [""])[0], `${c.name}: load refusal`);
-        assert.deepEqual(said, [], `${c.name}: load refusal`);
-        answers++;
-        continue;
-      }
-      const native = nativeAnswers(c.snapshot, c.specs);
-      c.specs.forEach((spec, i) => {
-        const where = `${c.name}, what-if ${JSON.stringify(spec.slice(0, 80))}`;
-        /** @type {string} */
-        let wasm;
-        try {
-          wasm = engine.request(JSON.stringify({ whatif: spec }));
-        } catch (e) {
-          assert.fail(`${where}: the engine failed (${String(e)})`);
-        }
-        const want = native[i] ?? "";
-        if (wasm !== want) {
-          let at = 0;
-          while (at < wasm.length && wasm[at] === want[at]) at++;
-          const near = (/** @type {string} */ t) => JSON.stringify(t.slice(at, at + 60));
-          assert.fail(
-            `${where}: answers differ at ${at}: wasm ${near(wasm)} vs native ${near(want)}`,
-          );
-        }
-        assert.deepEqual(said, [], where);
-        answers++;
-      });
-    }
-    // kernel.md E-wasm: nothing on standard error over the whole run, the last load included.
-    assert.deepEqual(said, [], "the whole run");
-  } finally {
-    console.error = original;
-  }
-  console.log(
-    `engine differential (Node): ${answers} answers on ${all.length} snapshots equal, seed ${seed}`,
-  );
-});
-
-void test("the engine answers every request sequence as the native engine does", async () => {
-  const html = exportedPage();
-  const base64 = engineOfPage(html);
-  let answers = 0;
-  /** @type {string[]} */
-  const said = [];
-  const original = console.error;
-  console.error = (/** @type {unknown[]} */ ...args) => void said.push(args.join(" "));
-  try {
-    const all = cases(seed);
-    // One instance per snapshot: a refused snapshot ends its engine (E-state).
-    const engines = await Promise.all(all.map(() => startEngine(base64)));
-    for (const [k, c] of all.entries()) {
-      const engine = engines[k];
-      if (!engine) throw new Error("no engine");
-      const problem = engine.load(c.snapshot);
-      if (problem !== null) {
         assert.equal(problem, nativeRequests(c.snapshot, [])[0], `${c.name}: load refusal`);
         assert.deepEqual(said, [], `${c.name}: load refusal`);
         answers++;
@@ -115,43 +57,55 @@ void test("the engine answers every request sequence as the native engine does",
       }
       const requests = requestsFor(c);
       const native = nativeRequests(c.snapshot, requests);
+      /** Each action expanded from the recorded view, with its envelope. @type {[string, string][]} */
+      const expanded = [];
       requests.forEach((r, i) => {
-        const wasm = engine.request(r);
-        assert.equal(wasm, native[i], `${c.name}, request ${r.slice(0, 80)}`);
-        assert.deepEqual(said, [], `${c.name}, request ${r.slice(0, 80)}`);
+        const where = `${c.name}, request ${r.slice(0, 80)}`;
+        const want = native[i] ?? "";
+        /** @type {string} */
+        let wasm;
+        try {
+          wasm = engine.request(r);
+        } catch (e) {
+          assert.fail(`${where}: the engine failed (${String(e)})`);
+        }
+        same(wasm, want, where);
+        assert.deepEqual(said, [], where);
         answers++;
-        // An item of the envelope at an accepted view answers its details, not a refusal: a
-        // comparison of two refusals would leave the details unexercised.
         /** @type {unknown} */
         const asked = JSON.parse(r.startsWith("{") ? r : "null");
-        const item = isRecord(asked) ? asked["details"] : undefined;
+        if (!isRecord(asked)) return;
+        // An item of the envelope at an accepted view answers its details, not a refusal: a
+        // comparison of two refusals would leave the details unexercised.
+        const item = asked["details"];
         if (
           typeof item === "string" &&
           /^(experiment|claim|fact):/.test(item) &&
           !item.endsWith(":E9")
         )
-          assert.match(native[i] ?? "", /"schema": "fvtrace\.details\/1"/, `${c.name}: ${item}`);
+          assert.match(want, /"schema": "fvtrace\.details\/1"/, `${c.name}: ${item}`);
+        const action = asked["action"];
+        if (typeof action === "string" && asked["whatif"] === "" && !want.includes('"problem"'))
+          expanded.push([action, want]);
       });
-      // V-action: the first four one-click actions' envelopes = the envelope at the what-if each
-      // expands to.
-      /** @type {unknown} */
-      const recorded = JSON.parse(native[0] ?? "null");
-      /** @type {unknown} */
-      const listed = isRecord(recorded) ? recorded["actions"] : undefined;
-      for (const a of (Array.isArray(listed) ? listed : []).slice(0, 4)) {
-        const id = isRecord(a) ? String(a["id"]) : "";
-        const [byAction = ""] = nativeRequests(c.snapshot, [
-          JSON.stringify({ whatif: "", action: id }),
-        ]);
-        const spec = specOf(JSON.parse(byAction));
-        const [bySpec] = nativeRequests(c.snapshot, [JSON.stringify({ whatif: spec })]);
-        assert.equal(byAction, bySpec, `${c.name}: action ${id} = the what-if ${spec}`);
-      }
+      // V-action: each action's envelope = the envelope at the what-if it expands to.
+      const specs = expanded.map(([, envelope]) => specOf(JSON.parse(envelope)));
+      const bySpec = nativeRequests(
+        c.snapshot,
+        specs.map((whatif) => JSON.stringify({ whatif })),
+      );
+      expanded.forEach(([action, envelope], i) => {
+        same(envelope, bySpec[i] ?? "", `${c.name}: action ${action} vs the what-if ${specs[i]}`);
+        expansions++;
+      });
     }
     // kernel.md E-wasm: nothing on standard error over the whole run, the last load included.
     assert.deepEqual(said, [], "the whole run");
   } finally {
     console.error = original;
   }
-  console.log(`engine requests (Node): ${answers} answers equal, seed ${seed}`);
+  assert.ok(expansions > all.length, `only ${expansions} actions expanded`);
+  console.log(
+    `engine differential (Node): ${answers} answers on ${all.length} snapshots equal, ${expansions} actions = their what-ifs, seed ${seed}`,
+  );
 });

@@ -558,12 +558,13 @@ const recoverable = new Set(["what-if", "action", "item"]);
 // The newest request wins (`evaluations`): a slower earlier answer, or the engine's start-up,
 // never overwrites a later what-if, action, reset or click.
 /** Evaluates the shown what-if, or the action `action` from it (kernel.md V-action); an adopted
- * action's what-if reaches the address through `record` (the caller's history policy).
- * @param {string} [action] @param {() => void} [record] */
+ * action's what-if reaches the address through `record` (the caller's history policy). True = the
+ * request was refused, its problem shown (not a failure, a Stop or a newer request's win).
+ * @param {string} [action] @param {() => void} [record] @returns {Promise<boolean>} */
 async function load(action, record = () => writeHash()) {
   if (exportDamage !== undefined) {
     showError(exportDamage);
-    return;
+    return false;
   }
   if (exported && !action) {
     try {
@@ -571,18 +572,19 @@ async function load(action, record = () => writeHash()) {
       if (!view.spec || !env) showRecorded(exported);
     } catch (e) {
       showError(e instanceof DecodeError ? `This page is damaged (${e.message}).` : String(e));
-      return;
+      return false;
     }
     if (legacyAction !== undefined) {
       // An older export's `#action=X` link: the engine expands X from the recorded view.
       const id = legacyAction;
       legacyAction = undefined;
-      return legacy(id);
+      await legacy(id);
+      return false;
     }
     if (!view.spec) {
       evaluations++;
       void loadDetails();
-      return;
+      return false;
     }
   }
   const spec = action ? whatifSpec(view.whatif) : view.spec;
@@ -590,12 +592,12 @@ async function load(action, record = () => writeHash()) {
   if (action) requested = undefined;
   try {
     const got = await evaluation(n, action ? { whatif: spec, action } : { whatif: spec });
-    if (!got || n !== evaluations) return;
+    if (!got || n !== evaluations) return false;
     const { answer, view: read } = got;
     const problem = answer.kind === "problem" ? answer.value : undefined;
     if (problem && !exported && recordProblems.has(problem.kind)) {
       cannotShow(problem.message);
-      return;
+      return true;
     }
     if (problem) {
       // A refused what-if falls back to the recorded evidence; the message outlives that load.
@@ -614,7 +616,7 @@ async function load(action, record = () => writeHash()) {
         }
         showError(problem.message);
       }
-      return;
+      return true;
     }
     if (answer.kind !== "envelope") throw new DecodeError("expected an envelope");
     const e = answer.value;
@@ -631,6 +633,7 @@ async function load(action, record = () => writeHash()) {
     pairsAsked = new Set();
     render();
     void loadDetails();
+    return false;
   } catch (e) {
     // A fatal answer ends the engine even when a newer request superseded this one.
     if (exported) engineFailure(exported);
@@ -640,6 +643,7 @@ async function load(action, record = () => writeHash()) {
           ? `This page does not understand the server's answer (${e.message}). Update fvtrace.`
           : "The server did not answer. Is fvtrace serve still running?",
       );
+    return false;
   } finally {
     // The newest request settled: the shown what-if is again the one a click builds on.
     if (n === evaluations) requested = undefined;
@@ -653,14 +657,16 @@ async function legacy(/** @type {string} */ id) {
     return;
   }
   view.spec = "";
-  // The older link's address keeps its other parts; its `action` becomes the what-if, in place.
-  await load(id, () => {
+  // The older link's address keeps its other parts; its `action` becomes the what-if, in place (an
+  // empty one when X raises nothing). Only a refusal says that the page holds no such what-if: an
+  // engine that failed or was stopped has said why.
+  const refused = await load(id, () => {
     const p = new URLSearchParams(location.hash.slice(1));
     p.delete("action");
     p.set("whatif", view.spec);
     history.replaceState(null, "", `#${p.toString()}`);
   });
-  if (!view.spec) {
+  if (refused) {
     showError(`This page holds no what-if "${id}", so it shows the facts as recorded.`);
     writeHash();
   }

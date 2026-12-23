@@ -3,7 +3,7 @@
 # and depths, give byte-identical engine.wasm + engine.b64. Campaign tier (two full Lean +
 # engine builds): run after a change to the build's object keys, flags or link order, and at a
 # phase close. Each copy = the tracked files as they are in this tree + the pinned downloads from
-# this tree's cache (the build verifies them again), never its objects, Init C or engine.
+# this tree's cache (verified when fetched, their markers copied too), never its objects, Init C or engine.
 set -euo pipefail
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd -- "$root"

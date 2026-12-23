@@ -8,9 +8,9 @@ import {
   engineOfPage,
   exportedPage,
   nativeRequests,
+  pageCase,
   requestsFor,
   root,
-  snapshotOfPage,
 } from "../engine/cases.mjs";
 
 const seed = Number(process.env["FVTRACE_ENGINE_SEED"] ?? "20261022");
@@ -40,21 +40,11 @@ test("the page's engine answers every case in Chromium as the native engine does
   );
   await page.goto("http://engine.test/");
   await page.waitForFunction(() => "fvtraceStart" in globalThis);
-  const all = [
-    {
-      name: "the exported page's own snapshot",
-      snapshot: snapshotOfPage(html),
-      specs: ["", "O2=checked,EN2=proved", "R1=violated", "ZZ=proved"],
-    },
-    ...cases(seed),
-  ];
+  const all = [pageCase(html), ...cases(seed)];
   let answers = 0;
   // Request sequences (E-request), one engine per snapshot: a refused snapshot ends its engine.
   /** @type {[string, string[]][]} */
-  const sequences = all.map((c) => [
-    c.snapshot,
-    [...c.specs.map((whatif) => JSON.stringify({ whatif })), ...requestsFor(c)],
-  ]);
+  const sequences = all.map((c) => [c.snapshot, requestsFor(c)]);
   const replies = await page.evaluate(
     async ([base64, seqs]) => {
       /** @type {unknown} */

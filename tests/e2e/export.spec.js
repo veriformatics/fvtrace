@@ -185,6 +185,44 @@ test("an older export's action link becomes its what-if; an unknown one says so"
   await context.close();
 });
 
+test("an older action link says why it shows no what-if: none raised, no engine, Stop", async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  // E1's success asserts what the record already holds: accepted, it raises nothing.
+  const study = await prepareStudy("synthetic", (trace) => {
+    const experiments = trace["experiments"];
+    const first = Array.isArray(experiments) ? /** @type {unknown} */ (experiments[0]) : undefined;
+    if (isRecord(first)) first["success"] = { R1: "assumed" };
+  });
+  try {
+    const file = join(study.dir, "nothing-raised.html");
+    fvtrace(["export", "--html", file], study.project, study.env);
+    const none = await openOffline(browser, "#action=success%3AE1", file);
+    await none.page.goto(none.url);
+    await expect(none.page).toHaveURL(/[#&]whatif=(&|$)/, engineAnswer);
+    await expect(none.page.locator("#error")).toBeHidden();
+    await expect(none.page.locator("#scenario-text")).toContainText(recorded);
+    await none.context.close();
+  } finally {
+    await rm(study.dir, { recursive: true, force: true });
+  }
+  const off = await openOffline(browser, "#action=suppose%3AO2");
+  await off.page.addInitScript(() => {
+    Object.defineProperty(globalThis, "WebAssembly", { value: undefined });
+  });
+  await off.page.goto(off.url);
+  await expect(off.page.locator("#error")).toHaveText(engineFailed);
+  await off.context.close();
+  const stopped = await openOffline(browser, "#action=suppose%3AO2");
+  await plantWorker(stopped.page, { hold: 60_000 });
+  await stopped.page.goto(stopped.url);
+  await stopped.page.getByRole("button", { name: "Stop", exact: true }).click({ timeout: 60_000 });
+  await expect(stopped.page.locator("#error")).toContainText("You pressed Stop");
+  await expect(stopped.page.locator("#scenario-text")).toContainText(recorded);
+  await stopped.context.close();
+});
+
 test("without WebAssembly the page keeps the recorded view and says why", async ({ browser }) => {
   const { context, page, url } = await openOffline(browser);
   await page.addInitScript(() => {

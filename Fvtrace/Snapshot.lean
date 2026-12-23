@@ -4,7 +4,7 @@ import Fvtrace.Evaluate
 import Fvtrace.Request
 
 /-!
-# Snapshot: the engine's inputs, frozen for an exported page (`kernel.md` E-snap, E-eval)
+# Snapshot: the engine's inputs, frozen for an exported page (`kernel.md` E-snap, E-request)
 
 `fvtrace export --html` freezes what `Session.envelope` reads (the trace + its receipt bindings +
 review digest + state) into a snapshot; the page's engine, this module compiled to WebAssembly,

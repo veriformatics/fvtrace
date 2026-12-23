@@ -7,10 +7,11 @@ import { execFileSync } from "node:child_process";
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 export const root = new URL("../../", import.meta.url);
-const testsBin = new URL(".lake/build/bin/fvtrace-tests", root).pathname;
-const bin = new URL(".lake/build/bin/fvtrace", root).pathname;
+const testsBin = fileURLToPath(new URL(".lake/build/bin/fvtrace-tests", root));
+const bin = fileURLToPath(new URL(".lake/build/bin/fvtrace", root));
 
 /** `fvtrace export --html` of the synthetic study, pinned in a temporary project + data folder:
  * the page a user gets. @returns {string} the page's HTML */
@@ -33,7 +34,8 @@ export function exportedPage() {
 }
 
 /** @typedef {Record<string, unknown>} Json */
-/** @typedef {{ name: string, snapshot: string, specs: string[] }} Case */
+/** `large`: each answer evaluates a large trace in both engines, so its requests are a sample.
+ * @typedef {{ name: string, snapshot: string, specs: string[], large?: boolean }} Case */
 
 const statuses = ["proved", "checked", "assumed", "tested", "open", "violated"];
 
@@ -94,20 +96,33 @@ export function snapshotOfPage(html) {
   return html.split('id="fvtrace-snapshot">')[1]?.split("</script>")[0] ?? "";
 }
 
+/** The exported page's own snapshot as a case. @param {string} html @returns {Case} */
+export const pageCase = (html) => ({
+  name: "the exported page's own snapshot",
+  snapshot: snapshotOfPage(html),
+  specs: [
+    "",
+    "O2=checked,EN2=proved",
+    "O3=checked,O2=checked,EN2=proved",
+    "R1=violated",
+    "ZZ=proved",
+  ],
+});
+
 /** The page's engine block (base64 gzip). @param {string} html */
 export const engineOfPage = (html) =>
   html.split('id="fvtrace-engine">')[1]?.split("</script>")[0] ?? "";
 
 /** The native engine's answers for the what-ifs `specs` on `snapshot`, in order (requests
- * `{whatif}`; a refused snapshot answers its problem alone). @param {string} snapshot
- * @param {string[]} specs @returns {string[]} */
-export const nativeAnswers = (snapshot, specs) =>
+ * `{whatif}`). @param {string} snapshot @param {string[]} specs @returns {string[]} */
+const nativeAnswers = (snapshot, specs) =>
   nativeRequests(
     snapshot,
     specs.map((whatif) => JSON.stringify({ whatif })),
   );
 
-/** The native engine's answers to `requests` (`kernel.md` E-request), in order through one engine.
+/** The native engine's answers to `requests` (`kernel.md` E-request), in order through one engine;
+ * a refused snapshot answers its problem alone.
  * @param {string} snapshot @param {string[]} requests @returns {string[]} */
 export function nativeRequests(snapshot, requests) {
   const dir = mkdtempSync(join(tmpdir(), "fvtrace-engine-"));
@@ -139,23 +154,23 @@ const isProblem = (text) => {
   return !isJson(v) || "problem" in v;
 };
 
-/** A request sequence for one case (`kernel.md` E-wasm): what-ifs, every one-click action, the
+/** One case's request sequence (`kernel.md` E-wasm): its what-ifs, then every one-click action, the
  * details of the items (experiments + claims at the recorded view, facts at a what-if the engine
- * accepts; a few of each on the large cases), refusals of each kind, and state carried across
- * (back to recorded, repeats).
+ * accepts), refusals of each kind, and state carried across (back to recorded, repeats); a large
+ * case samples three actions + three items of each kind.
  * @param {Case} c @returns {string[]} */
 export function requestsFor(c) {
   /** @type {unknown} */
   const env = JSON.parse(nativeAnswers(c.snapshot, [""])[0] ?? "null");
   const ids = (/** @type {string} */ key) =>
     isJson(env) ? records(env[key]).map((r) => String(r["id"])) : [];
-  const large = c.name.startsWith("a 4 MB") || c.name.startsWith("12,000");
-  const few = (/** @type {string[]} */ xs) => (large ? xs.slice(0, 3) : xs);
+  const few = (/** @type {string[]} */ xs) => (c.large ? xs.slice(0, 3) : xs);
   // Details at a what-if need one the engine accepts (a refused one answers a problem first).
   const candidates = c.specs.filter((x) => x !== "").slice(0, 8);
   const accepted = nativeAnswers(c.snapshot, candidates);
   const firstWhatif = candidates.find((_, i) => !isProblem(accepted[i])) ?? "";
   return [
+    ...c.specs.map((whatif) => req({ whatif })),
     req({ whatif: "" }),
     ...few(c.specs.slice(1, 6)).map((whatif) => req({ whatif })),
     ...few(ids("actions")).map((action) => req({ whatif: "", action })),
@@ -256,6 +271,15 @@ function withNotices(trace, ids) {
   return t;
 }
 
+/** A receipt over one artifact, its digests planted (a snapshot carries the bindings). @param {string} path */
+const planted = (path) => ({
+  summary: "A planted receipt.",
+  artifacts: [{ path, sha256: "cd".repeat(32) }],
+  verifier: "Lean 4.35.0",
+  statement: "planted",
+  statementDigest: "ef".repeat(32),
+});
+
 /** The fixture with its exclusion verified (a receipt), so derived violations + exclusion
  * bindings reach the envelope. */
 function verifiedExclusion() {
@@ -264,13 +288,7 @@ function verifiedExclusion() {
     Object.assign(x, {
       status: "proved",
       route: "lean",
-      evidence: {
-        summary: "A planted receipt.",
-        artifacts: [{ path: "proofs/Contrast.lean", sha256: "cd".repeat(32) }],
-        verifier: "Lean 4.35.0",
-        statement: "planted",
-        statementDigest: "ef".repeat(32),
-      },
+      evidence: planted("proofs/Contrast.lean"),
     });
   return t;
 }
@@ -388,6 +406,24 @@ function manyClaims(n) {
   };
 }
 
+/** One conditional claim on `n` assumed premises, its reasoning proved: its details' sentence quotes
+ * every premise, so a recursion with one frame per premise overflows V8's stack (24,000 did).
+ * @param {number} n */
+function manyPremises(n) {
+  const ids = Array.from({ length: n }, (_, i) => `F${i}`);
+  const t = manyClaims(1);
+  const [premise, reasoning] = t.facts;
+  const [claim] = t.claims;
+  return {
+    ...t,
+    facts: [
+      ...ids.map((id) => ({ ...premise, id, text: `${id} holds.` })),
+      { ...reasoning, status: "proved", evidence: planted("proofs/Contrast.lean") },
+    ],
+    claims: [{ ...claim, needs: ids }],
+  };
+}
+
 /** `trace` with the review record `fvtrace review` writes (a copy): its date decodes through
  * `String.toList` + `String.ofList`. @param {Json} trace @param {string} date @returns {Json} */
 const withReview = (trace, date) => ({
@@ -432,6 +468,7 @@ export function cases(seed) {
     ["twenty-one experiments (tooLarge)", wide(), {}],
     ["a 4 MB legal trace (memory growth)", big, {}],
     ["12,000 claims (past the wasm call depth)", manyClaims(12000), {}],
+    ["a claim on 24,000 premises (past the wasm call depth)", manyPremises(24000), {}],
     [
       "synthetic, its review record (reviewed)",
       withReview(synthetic, "2026-10-23"),
@@ -461,8 +498,11 @@ export function cases(seed) {
     // The large cases keep to a few specs: each one is a full evaluation of a large trace in both
     // engines (one load answers them all).
     if (name.startsWith("a 4 MB"))
-      return { name, snapshot, specs: ["", "O2=checked,EN2=proved", "ZZ=proved", ""] };
-    if (name.startsWith("12,000 claims")) return { name, snapshot, specs: ["", "E0=proved"] };
+      return { name, snapshot, specs: ["", "O2=checked,EN2=proved", "ZZ=proved", ""], large: true };
+    if (name.startsWith("12,000 claims"))
+      return { name, snapshot, specs: ["", "E0=proved"], large: true };
+    if (name.startsWith("a claim on"))
+      return { name, snapshot, specs: ["", "F0=open"], large: true };
     return {
       name,
       snapshot,

@@ -58,8 +58,17 @@ export const startEngine = async (base64) => {
       return memory;
     };
     const view = () => new DataView(mem().buffer);
-    /** @type {Record<number, string>} */
-    const pending = {};
+    /** Each output's text since its last line end.
+     * @type {Map<number, { text: string, decoder: TextDecoder }>} */
+    const pending = new Map();
+    /** Output that ends without a line end, reported once the call that wrote it is over. */
+    const flush = () => {
+      for (const { text, decoder } of pending.values()) {
+        const rest = text + decoder.decode();
+        if (rest !== "") console.error(`fvTrace engine: ${rest}`);
+      }
+      pending.clear();
+    };
     const encoder = new TextEncoder();
     const decoder = new TextDecoder("utf-8", { fatal: true });
     const wasi = {
@@ -75,16 +84,18 @@ export const startEngine = async (base64) => {
        * @param {number} fd @param {number} iovs @param {number} count @param {number} written */
       fd_write: (fd, iovs, count, written) => {
         let total = 0;
+        const out = pending.get(fd) ?? { text: "", decoder: new TextDecoder() };
+        pending.set(fd, out);
         for (let i = 0; i < count; i++) {
           const at = view().getUint32(iovs + i * 8, true);
           const length = view().getUint32(iovs + i * 8 + 4, true);
-          pending[fd] =
-            (pending[fd] ?? "") +
-            new TextDecoder().decode(new Uint8Array(mem().buffer, at, length));
+          out.text += out.decoder.decode(new Uint8Array(mem().buffer, at, length), {
+            stream: true,
+          });
           total += length;
         }
-        const lines = (pending[fd] ?? "").split("\n");
-        pending[fd] = lines.pop() ?? "";
+        const lines = out.text.split("\n");
+        out.text = lines.pop() ?? "";
         for (const line of lines) console.error(`fvTrace engine: ${line}`);
         view().setUint32(written, total, true);
         return 0;
@@ -119,9 +130,13 @@ export const startEngine = async (base64) => {
     const free = wasmFunction(exports, "fvtrace_free");
     const load = wasmFunction(exports, "fvtrace_load");
     const ask = wasmFunction(exports, "fvtrace_answer");
-    wasmFunction(exports, "_initialize")();
-    if (wasmFunction(exports, "fvtrace_init")() !== 0)
-      throw new EngineError("the engine did not start");
+    try {
+      wasmFunction(exports, "_initialize")();
+      if (wasmFunction(exports, "fvtrace_init")() !== 0)
+        throw new EngineError("the engine did not start");
+    } finally {
+      flush();
+    }
     /** Copies bytes into a fresh engine buffer (at least one byte: malloc(0) may be null). */
     const put = (/** @type {Uint8Array} */ bytes) => {
       const at = alloc(Math.max(bytes.length, 1)) >>> 0;
@@ -152,6 +167,8 @@ export const startEngine = async (base64) => {
       } catch (e) {
         dead = true;
         throw e instanceof EngineError ? e : new EngineError(String(e));
+      } finally {
+        flush();
       }
     };
     return {

@@ -101,7 +101,7 @@ void test("after a NULL answer no call enters the instance, a free included", as
   assert.deepEqual(afterNull(), []);
 });
 
-void test("a panic line the engine writes reaches the console", async () => {
+void test("what the engine writes reaches the console, its last line without a line end too", async () => {
   const r = await recorded();
   const real = r.seen.real;
   const wasi = r.seen.imports?.["wasi_snapshot_preview1"];
@@ -109,13 +109,15 @@ void test("a panic line the engine writes reaches the console", async () => {
   const write = wasi?.["fd_write"];
   if (!real || !(memory instanceof WebAssembly.Memory) || typeof write !== "function")
     throw new Error("no instance");
-  const text = new TextEncoder().encode("PANIC planted\nrest");
+  // Two writes split the "é" of the last line between its two bytes.
+  const text = new TextEncoder().encode("PANIC planted\nrest é");
+  const cut = text.length - 1;
   const at = call(real, "fvtrace_alloc")(text.length + 12);
   const iov = at + text.length;
   new Uint8Array(memory.buffer, at, text.length).set(text);
   const view = new DataView(memory.buffer);
   view.setUint32(iov, at, true);
-  view.setUint32(iov + 4, text.length, true);
+  view.setUint32(iov + 4, cut, true);
   /** @type {string[]} */
   const lines = [];
   const original = console.error;
@@ -124,9 +126,15 @@ void test("a panic line the engine writes reaches the console", async () => {
     /** @type {unknown} */
     const errno = Reflect.apply(write, undefined, [2, iov, 1, iov + 8]);
     assert.equal(errno, 0);
+    assert.equal(new DataView(memory.buffer).getUint32(iov + 8, true), cut);
+    assert.deepEqual(lines, ["fvTrace engine: PANIC planted"]);
+    view.setUint32(iov, at + cut, true);
+    view.setUint32(iov + 4, 1, true);
+    Reflect.apply(write, undefined, [2, iov, 1, iov + 8]);
+    // The rest is reported once the call that wrote it is over.
+    assert.equal(r.engine.load(snapshot), null);
   } finally {
     console.error = original;
   }
-  assert.deepEqual(lines, ["fvTrace engine: PANIC planted"]);
-  assert.equal(new DataView(memory.buffer).getUint32(iov + 8, true), text.length);
+  assert.deepEqual(lines, ["fvTrace engine: PANIC planted", "fvTrace engine: rest é"]);
 });

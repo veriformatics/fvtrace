@@ -695,7 +695,7 @@ probe_wasm() {
 # error: a panic returns a default value that may still equal the native answer. The plant writes
 # a panic line on one answer, as the loader routes the engine's fd_write, and answers correctly.
 probe_engine() {
-    local plant="$backup/plant-panic.mjs"
+    local plant="$backup/plant-panic.mjs" end
     cat >"$plant" <<'PLANT'
 const real = WebAssembly.instantiate.bind(WebAssembly);
 let calls = 0;
@@ -705,14 +705,28 @@ WebAssembly.instantiate = async (bytes, imports) => {
   const exports = {
     ...instance.exports,
     fvtrace_answer: (...args) => {
-      if (++calls === 7) console.error("fvTrace engine: PANIC planted");
+      if (++calls === 7) {
+        const { fvtrace_alloc: alloc, fvtrace_free: free, memory } = instance.exports;
+        const text = new TextEncoder().encode("PANIC planted" + (process.env.PLANT_END ?? ""));
+        const at = alloc(text.length + 16);
+        const iov = (at + text.length + 3) & ~3;
+        new Uint8Array(memory.buffer, at, text.length).set(text);
+        new DataView(memory.buffer).setUint32(iov, at, true);
+        new DataView(memory.buffer).setUint32(iov + 4, text.length, true);
+        imports.wasi_snapshot_preview1.fd_write(2, iov, 1, iov + 8);
+        free(at);
+      }
       return answer(...args);
     },
   };
   return { module, instance: { exports } };
 };
 PLANT
-    expect engine-panic 'fvTrace engine: PANIC planted' node --import "$plant" tests/engine/engine.test.mjs
+    # A panic line, then the same text without a line end: either one is engine output.
+    for end in $'\n' ''; do
+        expect "engine-panic${end:+-line}" 'fvTrace engine: PANIC planted' \
+            env PLANT_END="$end" node --import "$plant" tests/engine/engine.test.mjs
+    done
 }
 
 probe_examples() {

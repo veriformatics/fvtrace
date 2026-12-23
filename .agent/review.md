@@ -195,3 +195,91 @@ Definitive code review of the implementation at `3a01d43` (code, tests, gates, c
 
 | id | cells | sev | `file:line` at `3a01d43` | finding | acceptance | status |
 |---|---|---|---|---|---|---|
+| H1 | M1 C S · M7 V | major | `c/fvtrace_digest.c:27,37,57` | the shim takes a world argument that Lean 4.37's generated C passes no value for (1/3/2 parameters vs 0/2/1): undefined behavior, no check compares C with Lean's C (r2-F1) | gate `c-abi` + probe `c_abi`; red: 3 conflicting types | fixed 5745e00 |
+| H2 | M3 C F | major | `Fvtrace/Present.lean:21` | a conditional claim's sentence recurses once per premise: the page engine ends (`RangeError`) on 24,000 premises, native answers (r5-F1, r4-F2, r6-F4) | engine case "a claim on 24,000 premises" | open |
+| H3 | M6 V L-wasm4 | major | `web/engine.js:81` | engine output without a line end is never reported, so the differential passes over it (r12-F12) | loader test + probe `engine-panic` (with + without a line end) | open |
+| H4 | M6 C F | major | `web/app.js:663` | an older export's `#action=` link reads any empty what-if as "holds no such what-if": over Stop, an engine that cannot run, an action that raises nothing (r12-F5) | e2e export.spec "an older action link says why…" | open |
+| H5 | M6 C V | minor | `tests/engine/cases.mjs:12` | the differential dies in a checkout whose path holds a space (r12-F7) | `fileURLToPath` | open |
+| H6 | M6 K V S | minor | `tests/engine/engine.test.mjs:44` | the two differential tests duplicate their harness; actions compared with their what-if on the first four alone, contract says every one (r12-F3, r12-F4) | one test, every sampled action compared; contract names the large traces' sample | open |
+| H7 | M6 S | minor | `.agent/contracts/kernel.md:151` | E-snap builder, E-state owner, E-build allocator + gzip, `tools/wasm-repro.sh:6` pins, `Fvtrace/Snapshot.lean:7` id say what the code does not (r12-F1, r12-F2, r21-F5, r21-F6, r21-F7) | texts | open |
+| H8 | M6 C L-wasm7 | major | `FvtraceWasm/Build.lean:409` | the object cache key omits the generated `config.h`, `version.h`, `githash.h`: a changed header reuses every object (r12-F6) | header bytes in the key; planted `#error` | open |
+| H9 | M6 M7 V L-ops6 | major | `tools/gate.sh:253` | `engine_key` omits the embedded block, the synthetic project + failed reads: the fast gate skips a red engine stage (r12-F10, r13-F13, r14-F13: `*.test.js`, seed; r14-F19: its probe passes a failing key) | probe `fast_engine` per input | open |
+| H10 | M6 L-wasm8 | minor | `tools/gate.sh:411` | `provision` reads the callers' cache switch, not the composite's guard (r12-F8) | probe `provision` | open |
+| H11 | M6 L-wasm6 | minor | `Tests/Wasm.lean:30` | the import oracle derives from the checker's own list (r12-F9) | an exact set compared with `web/engine.js` | open |
+| H12 | M6 L-lean8 | minor | `.claude/rules/lean.md:22` | `lake build` takes a bare target name, the rule says it needs `«…»` (r12-F11) | rule text | open |
+| H13 | M1 V · M7 V L-ops2 | major | `Tests/Harness.lean:84` | an inherited `FVTRACE_TEST_AREAS` narrows or empties both Lean suites, rc 0 (r2-F2, r13-F1, r14-F3) | gate stages ignore the filter; an empty selection fails; probe | open |
+| H14 | M1 V L-testing2 | minor | `FvtraceFuzz.lean:78` | the decode replay checks a stable re-encoding, not `decode (encode t) = t` (r2-F3) | planted lossy encoder → nonzero | open |
+| H15 | M1 S | minor | `Fvtrace/Decode.lean:83` | text + id messages (`Decode`, `Cli:606`, the skill) disagree with what is accepted: spaces alone, line feed, ASCII (r2-F4) | messages + tests | open |
+| H16 | M1 C | minor | `Fvtrace/Decode.lean:304` | a `between` of another length hides its items' errors (r2-F5) | Tests/Decode case | open |
+| H17 | M1 S | minor | `.agent/contracts/kernel.md:7` | D-json lists an unreachable token error for invalid UTF-8 (r2-F6, r21-F12) | text | open |
+| H18 | M1 V L-testing1 | minor | `Tests/Decode.lean:149` | the field properties compare Lean with Lean, never with the schema's patterns (r2-F7) | generated values through the published patterns | open |
+| H19 | M1 C | minor | `tools/fuzz.sh:52` | the campaign build's object cache ignores headers + compiler (r2-F8) | rebuild on a changed header | open |
+| H20 | M1 K | minor | `schema/trace.schema.json:251` | `success` + `failure` repeat one map shape (r2-F9) | one `$defs/outcome` | open |
+| H21 | M1 M6 S | minor | `FvtraceFuzz.lean:115` | who splits at the NUL + where the bridge runs (`c/page_engine.c:1`) misstated (r2-F10) | texts | open |
+| H22 | M1 M7 V | minor | `.github/workflows/fuzz.yml:29` | no check holds the campaign targets to the replay's (r2-F11, r22-F11) | `fanout` + probe | open |
+| H23 | M2 M3 K | minor | `Fvtrace/Proofs/Plan.lean:566` | proof blocks repeated: need subjects, fact ids, derive/delta, zero shift, raised (r3-F1, r4-F1, r5-F5, r6-F7) | one lemma each; trust green | open |
+| H24 | M2 C S F | minor | `Fvtrace/Check.lean:197` | WF-route repairs that the checker refuses: a sole success entry left out; a verified status on a route that allows none (r3-F2, r4-F4) | Tests/Check | open |
+| H25 | M2 C | minor | `Fvtrace/Check.lean:199` | a repeated id explains the second record by its own source though the first decides (r3-F3, r4-F5) | Tests/Check | open |
+| H26 | M2 M5 M10 S F | major | `Fvtrace/Cli.lean:864` | the plan tells the user to get "a ruling" for facts that must be verified (CLI + `web/panels.js:321`) (r3-F4, r4-F10, MAIN) | route-aware hint, CLI + e2e tests | open |
+| H27 | M2 M5 M10 C F | major | `Fvtrace/Cli.lean:821` | "Runs after" lists the closure: a creator with a prerequisite reads as a cycle (CLI + `web/panels.js:476`) (also README.md:161) (r3-F5, r4-F3) | order constraints alone; CLI + e2e tests | open |
+| H28 | M2 V | minor | `Tests/Engine.lean:92` | three regression rows never reach their case (r3-F6, r4-F8) | fixtures that do | open |
+| H29 | M2 S V | minor | `.agent/contracts/units.md:293` | the audit credits the what-if parser with a property that skips the parser (r3-F7, r4-F7, r6-F1, r21-F10: + Decode, receipt fields, V-complete, server rows of the audit, r7-F8, r7-F12, r8-F2: receipt source rewording, unreadable artifact) | a generated parser property | open |
+| H30 | M2 L-lean4 | minor | `TrustMain.lean:132` | `native_decide` in a proof outside every claim passes (r3-F8, r4-F9) | audit over every proof; probe | open |
+| H31 | M3 S K | minor | `Fvtrace/Answers/Delta.lean:181` | repeated scans: active conflicts counted per node, subjects array per question (`Cli.lean:696`), two index sets + need/relevance passes per scenario (r5-F2, r5-F3, r5-F4, r6-F5, r6-F6) | instruction counts; contract text | open |
+| H32 | M3 V S L-fast1 | minor | `Tests/Scale.lean:123` | three scale assertions weaker than their labels; P-evidence credits Tests/Scale with the page engine's depth; `fast.md` misses `Model.lean` + `Proofs/Singleton.lean` (r5-F6, r5-F7, r5-F8, r6-F2, r6-F3, r6-F8: `fast.md:44` states a rewrite miss that does not happen) | stronger asserts, texts, globs | open |
+| H33 | M7 C V L-ops2 | major | `tools/gate.sh:539` | a shard name with a line feed runs no stage, rc 0 (r13-F2, r14-F4) | probe | open |
+| H34 | M7 C L-ops3 | minor | `tools/gate-ledger.sh:24` | an unreadable ledger reads clean; a same-second red is classified oldest first (r13-F3, r13-F4, r14-F7) | probe `ledger` | open |
+| H35 | M7 C V L-ops4 | major | `tools/ci-gate.sh:53` | green without the workflow the branch name starts, or with a required job skipped (r13-F5, r13-F6, r14-F6, r22-F10: the rerun is asked for before the red is recorded + classified) | probe `ci_gate` | open |
+| H36 | M7 V | major | `tools/gate.sh:228` | `node_tests` passes a suite whose tests are all skipped (r13-F7, r14-F16; an inherited `NODE_OPTIONS` filter) | probe | open |
+| H37 | M7 S V | minor | `tests/skill/frontmatter.test.mjs:31` | a control character in the frontmatter passes (r13-F8, r14-F11; mapping keys read as non-strings) | example | open |
+| H38 | M7 V L-lean13 | major | `tools/mutate.mjs:107` | the mutation tool misses `n+1`, hex literals, and mutates string text inside `s!` (r13-F9, r14-F17) | probe `mutate`; credit reassessed | open |
+| H39 | M7 V L-lean1 L-lean2 | major | `tools/lean-style.sh:30` | layout + claim audit miss legal spellings: spaces after `import`, attributes before `theorem`, private or `_` claims; the standalone audit reads stale builds (r13-F10, r13-F11, r13-F24, r14-F9, r14-F18; `Spec/` files no import reaches: r14-F21) | trust audit reads the environment; probes | open |
+| H40 | M7 V | major | `tools/gate.sh:359` | `fanout` never reads the `SHARD` binding (r13-F12, r22, r14-F5, r22-F11) | probe `fanout` | open |
+| H41 | M7 V | minor | `tools/meta-lint.mjs:73` | a missing root file in Artifacts passes (r13-F14, r14-F10; a deferred item at byte 0: r14-F20, r22-F7: a BOM or CRLF skips the frontmatter check, an empty `Acceptance:` passes) | probe `meta_lint` | open |
+| H42 | M7 V L-ops7 | major | `tools/gate-probe.sh:370` | `fetch_retry` accepts a downloader that downloads nothing; a target that cannot be removed reads restored (r13-F15, r13-F19) | probes | open |
+| H43 | M7 S | minor | `tools/trust.sh:7` | stale comments: a fresh checkout replays; two accepted linker warnings (r13-F16, r12 register, r14-F1, r21-F2: `Spec/Version.lean:9`, r21-F13: G12 + G13 unnamed in `Spec/Engine.lean:5`, `units.md:328`, r21-F17: `Spec/Fast.lean:28`, r7-F2, r8-F3: `Server.lean:15,63`, `Evaluate.lean:71`) | texts | open |
+| H44 | M7 V F | major | `tools/trust.sh:50` | a self-trace without replays passes (r13-F17) | every proof fact replays; probe | open |
+| H45 | M7 C V | major | `tools/gate.sh:470` | `filler` + `leftovers` read a failed git as clean (r13-F18, r14-F14: `filler` reads the index alone) | probe | open |
+| H46 | M7 K | minor | `TrustMain.lean:136` | one closure walk written three times (r13-F20, r14-F23) | one function | open |
+| H47 | M7 L-ops10 | minor | `tools/gate-probe.sh:520` | probe `trust-ctoridx-pair` has no recorded witness (r13-F21) | units.md witness | open |
+| H48 | M7 C | major | `tools/pin-tool.sh:24` | a release with a platform twice + one missing pins (r13-F22) | exact platform set | open |
+| H49 | M7 V | major | `tools/gate.sh:273` | `js-lint` skips `tests/skill/` (6 errors) (r13-F23, r14 register) | folders = js-test's | open |
+| H50 | M9 V · B2 | minor | `tools/gate-probe.sh (probe `scale-pass`)` | the negative control grades real wall times at n = 2, 4: at load 31–37 on vflab "4 bound(s) exceeded" with no plant (B2: 183 of 184 probes passed) | the control passes under load; every breach still fires | open |
+| H51 | M2 C S | minor | `Fvtrace/Check.lean:265` | a path with a `.` segment is said to leave the project folder (r4-F6) | message names the rule; Tests/Check | open |
+| H52 | M7 C V | major | `tools/trust.sh:20` | `replay_policy` accepts any nonzero `lake check` rc (a signal too) once an optional kernel declines (r14-F8) | probe `replay_policy` with rc 137 | open |
+| H53 | M7 C L-ops1 | major | `tools/install-lean.sh:19` | a bounded install attempt ends its shell, not the download it started, so two attempts write one file (r14-F12) | probe `install` with a child writer | open |
+| H54 | M7 K | minor | `tests/skill/frontmatter.test.mjs:31` | two exports without an importer (+ `kindTag`, `web/panels.js`: B12) (r14-F2) | not exported | open |
+| H55 | M7 L-ops10 | minor | `tools/gate-probe.sh:123` | the Lake cache probes (bf87c94) carry no recorded witness (r14-F15) | units.md witness | open |
+| H56 | M7 C | minor | `tools/gate.sh:483` | a script with a non-ASCII name fails `shell` (quoted git output; same idiom in `lean-style`, `prettier_files`) (r14-F22) | NUL-separated lists | open |
+| H57 | M7 V L-ops1 | minor | `tools/gate.sh:228` | no local check holds Node to `.node-version` (r14-F24) | the Node stages refuse another version; probe | open |
+| H58 | M7 C | minor | `tools/fetch-tools.sh:50` | a name no pin has passes beside one that has (r14-F25) | rc 1 naming it | open |
+| H59 | T4 T5 T11 | minor | `.agent/spec.md:25` | live text carries superseded prose + origin stories: spec Decisions, Tests/Notices:556, Tests/CliStore:461, tools/install-lean.sh:5, tools/gate-probe.sh:367 (r22-F1) | texts | open |
+| H60 | T7 | minor | `.agent/deferred.md:9` | the clamp row repeats this machine's runbook (r22-F2) | trigger + acceptance + pointer to `CLAUDE.local.md` | open |
+| H61 | T9 M12 | minor | `README.md:142` | "opens in any browser … and computes what-ifs there": a browser without WebAssembly shows the recorded view alone (+ `Fvtrace/Cli.lean:98`) (r22-F4) | texts | open |
+| H62 | T1 L-ops1 | minor | `tools/bootstrap.sh:23` | Playwright's Chromium installs into the user's cache, a template clause says project-local (r22-F5) | keyed ruling in ops.md | open |
+| H63 | T3 T4 T18 L-lean14 | minor | `tools/meta-lint.mjs:20` | decidable law without a check: a rule naming a missing tool, multi-token signs in agent prose, an empty tier cell (r22-F6) | probe `meta_lint` | open |
+| H64 | T8 | minor | `.claude/rules/ops.md:4` | probe records of `meta-lint`, `gate-ledger`, `mutate`, `fast-gate` sit in no `paths:` rule (r22-F8) | — | ruled: `ops.md` is bare, so it reaches every context that touches these files |
+| H65 | T14 | minor | `playwright.config.mjs:16` | the e2e suite never names its slowest tests (r22-F9) | reporter + example | open |
+| H66 | T17 | minor | `tools/fuzz.sh:37` | no fuzz target reaches `Replay` (command output), `Server` or the build's wasm reader (r22-F12) | target or scope ruling in testing.md | open |
+| H67 | T17 | minor | `FvtraceFuzz.lean:125` | the replay of `tests/fuzz/page` never enters the C bridge the campaign drives (r22-F13) | the engine stage replays the page corpus | open |
+| H68 | T19 M10 V | minor | `tests/e2e/gui.spec.js:104` | the focus check accepts a transparent ring (r22-F14); the ring on a claim's id badge cuts through the badge (MAIN, B5) | test + e2e case; screenshot | open |
+| H69 | M3 M5 K L-fast2 | minor | `Fvtrace/Cli.lean:766` | `gaps` rebuilds a claim's gaps + state for each fact that needs it: n lines cost n scans of n needs (r6-F10) | each claim's gaps read once: query counter 1 | open |
+| H70 | M13 S | minor | `.agent/contracts/kernel.md:3` | contract text behind the code: Lean 4.35 (MAIN, r21-F1), display reasons `outside` + `not a file` (:53, r21-F3), compare.sh's pairs (:127, r21-F4), P-plan-local's cases (:144, r21-F8, r6-F9), G1b's membership (:174, r21-F9), `pin --replay` writes only a changed trace (:62, r21-F14), P-shell's page entry + the action oracle (:141, :121, r21-F15), "no interrupt" (:133, r21-F16) | texts | open |
+| H71 | M13 S | minor | `.agent/spec.md:53` | a ruled label row that carries the verdict symbol also says "no verdict symbol in the head" (r21-F16) | text: no separate symbol outside the chip | open |
+| H72 | M13 L-testing3 | minor | `tools/meta-lint.mjs:69` | `units.md` can lose the property-test audit + mutation credit sections unseen (r21-F11) | probe `meta_lint` | open |
+| H73 | M4 K | minor | `Tests/Server.lean:32` | a problem decoder twice, one 421 check twice, one cache-miss arm twice (`Server.lean:176`), experiment lists built twice for a batch (`Evaluate.lean:301`) (r7-F1, r7-F14, r8-F1) | one each | open |
+| H74 | M4 M5 C | major | `Fvtrace/Session.lean:37` | a trace named at the project's own `cache.json` or `replays.log` is overwritten or appended to (r7-F3) | refused before any write; Tests/CliStore | open |
+| H75 | M4 C F | major | `Fvtrace/Cli.lean:255` | an append after a log line without a line end joins two events, both unreadable (r7-F4, r8-F4) | Tests/Notices case | open |
+| H76 | M4 S | minor | `Fvtrace/Cli.lean:360` | "running …" reaches a file only after the replay ran (r7-F5) | flush; Tests | open |
+| H77 | M4 C | minor | `Fvtrace/Server.lean:194` | a refused action answers 400 to a request that names another view, V-serve says 409 (r7-F6, r8-F5) | Tests/Server | open |
+| H78 | M4 C F | major | `Fvtrace/Cli.lean:1169` | `--host 0:0:0:0:0:0:0:1` prints a link whose `Host` the server refuses (r7-F7) | the address as browsers write it; Tests | open |
+| H79 | M4 S | minor | `.claude/rules/lean.md:26` | an artifact whose metadata reads but whose bytes do not = an I/O error (rc 2), the rule says stale (r7-F8, r8-F6) | rule + contract text; a test | open |
+| H80 | M4 V | minor | `Tests/Notices.lean:120` | the notice round trip, the batch payload, a notice-only or evidence-only edit + a reuse's source reach no oracle (r7-F9, F10, F11, F12, r8-F12) | each planted mutant killed | open |
+| H81 | M4 S | minor | `.agent/contracts/kernel.md:64` | "argv + stderr tails live here alone" vs the trace's `replay.command`; `units.md:53,289` (r7-F13) | texts | open |
+| H82 | M4 V L-server7 | minor | `Fvtrace/Server.lean:64` | no check holds the handler's response headers (r7-F15, r8-F11) | e2e access.spec | open |
+| H83 | M4 V L-server9 | minor | `tests/e2e/fvtrace-server.js:31` | no check holds the e2e server's cleanup (r7-F16) | a lifecycle check that fires | open |
+| H84 | M4 C | minor | `Fvtrace/Cli.lean:522` | `verify --log --json` names a linked log by its alias (r8-F7) | real path; Tests | open |
+| H85 | M4 M10 C F | major | `web/app.js:671` | a card kept across a what-if never asks again for the exclusions it names (r8-F8) | e2e | open |
+| H86 | M4 M10 C F | major | `web/app.js:679` | a 409 view on a card's request, or a what-if refused after an edit, leaves the old view on screen (r8-F9) | e2e | open |
+| H87 | M4 L-lean11 | minor | `.claude/rules/lean.md:25` | `given` is no keyword in Lean 4.37 (r8-F10) | text | open |
+| H88 | M4 C F | major | `Fvtrace/Receipt.lean:74` | a project at `/` reads every artifact as outside: a wrong verdict (r8-F13) | Tests/Receipt | open |

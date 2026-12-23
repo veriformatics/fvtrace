@@ -337,13 +337,14 @@ theorem bothSidesCannot : Spec.BothSidesCannot := by
   · rfl
 
 theorem mem_joinParts {q : String} {qs : List String} (h : q ∈ qs) : q ∈ Scenario.joinParts qs := by
+  unfold Scenario.joinParts
   induction qs with
   | nil => cases h
   | cons x xs ih =>
     cases xs with
-    | nil => simp [Scenario.joinParts] at h ⊢; exact h
+    | nil => simpa using h
     | cons y ys =>
-      simp only [Scenario.joinParts, List.mem_cons] at h ⊢
+      simp only [List.intersperse_cons_cons, List.mem_cons] at h ⊢
       rcases h with h | h
       · exact Or.inl h
       · exact Or.inr (Or.inr (ih (by simpa using h)))
