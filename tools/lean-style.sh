@@ -35,12 +35,14 @@ for i in "${!files[@]}"; do
         rc=1
     fi
     # Proofs reach no other module than the library's root, so no claim can lean on one; shipped code
-    # (all but the audit, the tests + Lake's file) keeps to Init, Std + its own modules, since
+    # (all but the audit, the tests, the tools + Lake's file) keeps to Init, Std + its own modules, since
     # `import Lean` links all of Lean.
     for m in ${imports[$i]}; do
         case "$f:$m" in
         *:!) printf '%s: Lean cannot read its imports\n' "$f" ;;
-        TrustMain.lean:* | Test*.lean:* | Tests/*:* | lakefile.lean:*) continue ;;
+        TrustMain.lean:* | Test*.lean:* | Tests/*:* | lakefile.lean:* | tools/*:*) continue ;;
+        FuzzMain.lean:FvtraceFuzz) continue ;;
+        *:FvtraceFuzz) printf '%s: imports the fuzz targets, which never ship\n' "$f" ;;
         Fvtrace.lean:Fvtrace.Proofs | Fvtrace/Proofs*:Fvtrace.Proofs*) continue ;;
         *:Fvtrace.Proofs*) printf '%s: imports the proofs (%s)\n' "$f" "$m" ;;
         *:Init | *:Init.* | *:Std | *:Std.* | *:Fvtrace*) continue ;;

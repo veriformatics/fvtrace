@@ -2,9 +2,10 @@
 // instance: every answer frees what it allocated plus the engine's output; after a failure no call
 // enters the instance; a panic line from the engine reaches the console.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { EngineError, startEngine } from "../../web/engine.js";
-import { engineOfPage, exportedPage, snapshotOfPage } from "./cases.mjs";
+import { engineOfPage, exportedPage, root, snapshotOfPage } from "./cases.mjs";
 
 const html = exportedPage();
 const block = engineOfPage(html);
@@ -76,6 +77,20 @@ async function recorded(nullAt = 0) {
     Reflect.set(WebAssembly, "instantiate", realInstantiate);
   }
 }
+
+const sorted = (/** @type {string[]} */ names) => names.toSorted().join(" ");
+
+// The build's link check (E-build) and the loader name the same imports: one that the check lets in
+// beyond these would stop the page's engine at its start.
+void test("the link check allows exactly the imports that the loader provides", async () => {
+  const provided = Object.entries((await recorded()).seen.imports ?? {});
+  const source = readFileSync(new URL("FvtraceWasm/Binary.lean", root), "utf8");
+  const allowed = /\ndef allowedImports [^]*?\n\n/.exec(source)?.[0] ?? "";
+  assert.equal(
+    sorted([...allowed.matchAll(/"([^"]+)"/g)].map((m) => m[1] ?? "")),
+    sorted(provided.flatMap(([module, functions]) => [module].concat(Object.keys(functions)))),
+  );
+});
 
 void test("every call frees its two buffers and the engine's output", async () => {
   const r = await recorded();

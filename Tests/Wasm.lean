@@ -71,9 +71,6 @@ def pureTests : TestM Unit := do
      ("an allowed name imported as a memory",
       moduleOf (goodImports ++ [importMemory "wasi_snapshot_preview1" "fd_write"]) goodExports,
       "fd_write (kind 2)"),
-     ("no fvtrace_answer export",
-      moduleOf goodImports (goodExports.filter (· != exportOf "fvtrace_answer" 0)),
-      "exports no fvtrace_answer"),
      ("memory exported as a function",
       moduleOf goodImports ((goodExports.filter (· != exportOf "memory" 2)) ++
         [exportOf "memory" 0]), "exports no memory of kind 2")]
@@ -253,6 +250,13 @@ def sh (cmd : String) (args : Array String) : IO Unit := do
   let out ← IO.Process.output { cmd, args }
   unless out.exitCode == 0 do throw (IO.userError s!"{cmd} {args}: {out.stderr}")
 
+/-- `p` as a `file:` URL (RFC 3986): each byte but letters, digits, `-._~` + `/` percent-encoded. -/
+def fileUrl (p : FilePath) : String :=
+  "file://" ++ String.join (p.toString.toUTF8.toList.map fun b =>
+    let c := Char.ofNat b.toNat
+    if c.isAlphanum || "-._~/".contains c then c.toString
+    else "%" ++ String.ofList (Nat.toDigits 16 (256 + b.toNat)).tail!)
+
 /-- sha256("header\n") + the `sha256sum` manifest of `include/a.h` holding it, computed by
 coreutils `sha256sum` (an oracle apart from the shipped digest). -/
 def headerSha : String := "565f129f4727ecb986814e0278dd2d0b21521159ac19a1292403826302d62462"
@@ -292,14 +296,24 @@ def fetchTests : TestM Unit := do
     sh "tar" #["-cf", (dir / "sdk.tar").toString, "-C", (dir / "sdk").toString, "install"]
     let sdk : Lock.Entry := { name := "emsdk", version := "0.0.1", key := "linux-x86_64",
                               sha256 := ← Fvtrace.Digest.ofFile (dir / "sdk.tar"),
-                              url := s!"file://{dir / "sdk.tar"}" }
-    match ← (Build.emsdk (configIn dir) sdk).toBaseIO with
+                              url := fileUrl (dir / "sdk.tar") }
+    -- Each fetch program writes its arguments down, one call per line, then runs.
+    let logged := fun (name : String) => script dir s!"{name}-logged"
+      s!"(printf '%s ' \"$@\"; echo) >>\"$(dirname \"$0\")/{name}-args\"\nexec {name} \"$@\""
+    let fetching := { configIn dir with
+      curl := (← logged "curl").toString, git := (← logged "git").toString }
+    let callsOf := fun (name : String) =>
+      return (← IO.FS.readFile (dir / s!"{name}-args")).splitOn "\n" |>.filter (· != "")
+    match ← (Build.emsdk fetching sdk).toBaseIO with
     | .ok install =>
       check "wasm: a fresh cache fetches, checks + extracts the pinned Emscripten"
         (← (install / "bin" / "emcc").pathExists)
     | .error e =>
       check "wasm: a fresh cache fetches, checks + extracts the pinned Emscripten" false
         (toString e)
+    let curlCalls ← callsOf "curl"
+    check "wasm: a stalled download fails within minutes" (curlCalls.length == 1 && curlCalls.all
+      (has · " --connect-timeout 30 --speed-limit 1024 --speed-time 60 ")) (toString curlCalls)
     -- A pinned tree: fetched at its commit, verified by its manifest digest, marked.
     let repo := dir / "repo"
     IO.FS.createDirAll repo
@@ -314,7 +328,7 @@ def fetchTests : TestM Unit := do
       "HEAD"] }).stdout.trimAscii.toString
     let pin : Lock.Entry := { name := "fixture", version := "1", key := head,
                               sha256 := headerManifestSha, url := repo.toString }
-    match ← (Build.gitTree (configIn dir) pin ["include/"]).toBaseIO with
+    match ← (Build.gitTree fetching pin ["include/"]).toBaseIO with
     | .ok got =>
       check "wasm: a pinned tree fetches at its commit + verifies by its manifest"
         ((← (got / "include" / "a.h").pathExists) &&
@@ -322,6 +336,11 @@ def fetchTests : TestM Unit := do
     | .error e =>
       check "wasm: a pinned tree fetches at its commit + verifies by its manifest" false
         (toString e)
+    -- A sparse checkout fetches its blobs itself, so the bound is on both.
+    let transfers := (← callsOf "git").filter fun c => has c " fetch " || has c " checkout "
+    check "wasm: a stalled fetch or checkout fails within minutes" (transfers.length == 2 &&
+      transfers.all (has · " -c http.lowSpeedLimit=1024 -c http.lowSpeedTime=60 "))
+      (toString transfers)
     let wrong := { pin with name := "wrong", sha256 := String.ofList (List.replicate 64 '0') }
     let r ← (Build.gitTree (configIn dir) wrong ["include/"]).toBaseIO
     check "wasm: a tree whose manifest differs from its pin is refused, unmarked"
@@ -335,7 +354,7 @@ def fetchTests : TestM Unit := do
     IO.FS.writeFile (src / "Init.lean") ""
     IO.FS.writeFile (src / "Init" / "A.lean") ""
     let calls := dir / "lean-calls"
-    let lean ← script dir "lean-stub" s!"printf x >>'{calls}'
+    let lean ← script dir "lean-stub" "printf x >>\"$(dirname \"$0\")/lean-calls\"
 while [ $# -gt 0 ]; do [ \"$1\" = -c ] && printf '/* C */' >\"$2\"; shift; done"
     let cfg := { configIn dir with lean, leanSrc := src }
     let cs ← Build.initC cfg

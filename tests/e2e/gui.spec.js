@@ -2,10 +2,11 @@ import { test, expect } from "@playwright/test";
 import { AxeBuilder } from "@axe-core/playwright";
 import { appendFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { fvtrace, isRecord, serveFvtrace } from "./fvtrace-server.js";
 import { card, verdict } from "./selectors.js";
 
-const root = new URL("../../", import.meta.url).pathname;
+const root = fileURLToPath(new URL("../../", import.meta.url));
 
 /** @type {Awaited<ReturnType<typeof serveFvtrace>>} */
 let web;

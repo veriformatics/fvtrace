@@ -16,8 +16,10 @@ root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd -- "$root"
 # shellcheck source=tools/lean-env.sh
 source "$root/tools/lean-env.sh"
+# shellcheck source=tools/lib.sh
+source "$root/tools/lib.sh"
 targets=(json decode request page digest)
-out="$root/.lake/build/fuzz"
+out="${FUZZ_OUT:-$root/.lake/build/fuzz}"
 cc="${FUZZ_CC:-clang}"
 cxx="${FUZZ_CXX:-clang++}"
 
@@ -49,23 +51,27 @@ closure() {
     done
 }
 
-# One object per source, rebuilt when the source or the flags changed.
+# One object per source, rebuilt when the source, the flags, a header or a compiler changed.
 compile() {
     local src="$1" obj="$2" stamp
     shift 2
-    stamp="$(printf '%s\n' "$*" | sha256sum | cut -c1-16)"
-    if [[ ! -f $obj || $src -nt $obj || "$(cat "$obj.flags" 2>/dev/null)" != "$stamp" ]]; then
+    stamp="$({ printf '%s\n' "$*" "$shared"; cat "$src"; } | sha256 /dev/stdin)"
+    if [[ ! -f $obj || "$(cat "$obj.key" 2>/dev/null)" != "$stamp" ]]; then
         mkdir -p "$(dirname "$obj")"
+        rm -f "$obj.key"
         "$cc" "$@" -c "$src" -o "$obj"
-        printf '%s\n' "$stamp" >"$obj.flags"
+        printf '%s\n' "$stamp" >"$obj.key"
     fi
 }
 
 build() {
-    local prefix modules m obj objs=() t defs flags san hacl
+    local prefix modules m obj objs=() t defs flags san hacl shared
     lean_pinned || exit 1
     prefix="$(lean --print-prefix)"
     lake build «fvtrace-fuzz» >/dev/null
+    # What every object also depends on: both compilers (Lean's headers come with it) + our headers.
+    shared="$({ "$cc" --version && lean --version && find c -name '*.h' -print0 | LC_ALL=C sort -z |
+        xargs -0 cat; } | sha256 /dev/stdin)"
     san=('-fsanitize=address,undefined' -fno-sanitize-recover=undefined)
     flags=(-g -O1 -fno-omit-frame-pointer -I"$prefix/include" "${san[@]}" -fsanitize=fuzzer-no-link)
     mapfile -t modules < <(closure)

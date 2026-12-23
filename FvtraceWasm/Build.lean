@@ -30,6 +30,9 @@ structure Config where
   appC : Array FilePath
   /-- base64(gzip(module)). -/
   out : FilePath
+  /-- The programs that fetch the pinned inputs. -/
+  curl : String := "curl"
+  git : String := "git"
 
 def fail {α : Type} (msg : String) : IO α := throw (IO.userError s!"fvtrace-wasm: {msg}")
 
@@ -164,7 +167,7 @@ def emsdk (cfg : Config) (e : Lock.Entry) : IO FilePath := do
     say s!"downloading Emscripten {e.version} for {e.key}"
     -- Bounded by stall, not size: a server that stops sending (under 1 KB/s for 60 s, or no
     -- connection within 30 s) fails the build within minutes; a slow but steady link completes.
-    discard <| run "curl" #["-fsSL", "--retry", "3", "--connect-timeout", "30",
+    discard <| run cfg.curl #["-fsSL", "--retry", "3", "--connect-timeout", "30",
       "--speed-limit", "1024", "--speed-time", "60", "-o", archive.toString, e.url]
   try verifyFile name archive e.sha256
   catch err =>
@@ -197,7 +200,7 @@ def gitTree (cfg : Config) (e : Lock.Entry) (paths : List String)
   -- Byte-exact checkout on every system (a CRLF conversion would change every digest); a fetch
   -- (the checkout fetches blobs too) under 1 KB/s for 60 s fails, as the archive download does.
   let git := fun (args : Array String) =>
-    run "git" (#["-C", dir.toString, "-c", "core.autocrlf=false", "-c", "core.eol=lf",
+    run cfg.git (#["-C", dir.toString, "-c", "core.autocrlf=false", "-c", "core.eol=lf",
       "-c", "http.lowSpeedLimit=1024", "-c", "http.lowSpeedTime=60"] ++ args)
   IO.FS.createDirAll dir
   discard <| git #["init", "-q"]
@@ -405,9 +408,11 @@ def build (input : Config) : IO Unit := do
     { python := py, emcc := install / "emscripten" / "emcc.py",
       emxx := install / "emscripten" / "em++.py",
       env := #[("EM_CONFIG", some (slashed (install.parent.getD install / ".emscripten")))] }
-  -- Everything a header or the compiler contributes, so a new pin recompiles every object.
+  -- Everything a header or the compiler contributes (the generated headers whole), so a new pin or
+  -- another generator recompiles every object.
   let toolchain := s!"{sdkPin.sha256} {rtPin.sha256} {uvPin.sha256} \
-    {← Fvtrace.Digest.ofFile (cfg.root / "tools" / "wasm" / "lean-runtime.patch")} {cfg.githash}"
+    {← Fvtrace.Digest.ofFile (cfg.root / "tools" / "wasm" / "lean-runtime.patch")} {cfg.githash}\n\
+    {Lock.manifest (← files gen ["lean/", "githash.h"])}"
   -- Relative to the cache (each compile runs there): object keys stay the same wherever the
   -- checkout lives, so a moved tree or another host reuses them.
   let rel := fun (p : FilePath) => (slashed p).drop ((slashed cfg.cache).length + 1) |>.toString

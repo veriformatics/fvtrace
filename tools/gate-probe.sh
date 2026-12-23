@@ -817,6 +817,10 @@ probe_wasm() {
     keep FvtraceWasm/Build.lean
     sed -i 's/"-sMALLOC=mimalloc"/"-sMALLOC=dlmalloc"/' FvtraceWasm/Build.lean
     expect wasm-allocator 'links an allocator other than mimalloc' engine_build
+    # The generated headers are part of every object's key.
+    keep FvtraceWasm/Build.lean
+    sed -i 's/#define LEAN_IS_STAGE0 0/#error planted-header/' FvtraceWasm/Build.lean
+    expect wasm-header '#error planted-header|error: planted-header' engine_build
 }
 
 # The page engine's differential (gate stage `engine`) also fails on any engine output to standard
@@ -1324,6 +1328,9 @@ probe_layout() {
     printf 'import "Lean"\n' | cat - Fvtrace/Render.lean >"$backup/render" &&
         cp "$backup/render" Fvtrace/Render.lean
     expect layout-unread '^Fvtrace/Render.lean: Lean cannot read its imports$' lean_style
+    keep Main.lean
+    printf 'import FvtraceFuzz\n' | cat - Main.lean >"$backup/main" && cp "$backup/main" Main.lean
+    expect layout-ships-fuzz '^Main.lean: imports the fuzz targets' lean_style
 }
 
 probe_mutate() { allow mutation-scanner node --test tools/probes/mutate.test.mjs; }
@@ -1357,6 +1364,16 @@ probe_release_tmpdir() {
 # LEAN_ABORT_ON_PANIC fail it too. The bug plant rebuilds fvtrace-fuzz's closure (about 1 min), then
 # the restored tree rebuilds + replays clean.
 fuzz_rebuilt() { lake build «fvtrace-fuzz» >/dev/null && fuzz; }
+# $1 = 1 when a campaign build must compile the digest shim, 0 when it must reuse it; the compiler =
+# probe_fuzz's stand-in.
+fuzz_compiles() {
+    local cc="$backup/fuzz-cc" log="$backup/fuzz-cc.log"
+    : >"$log"
+    FUZZ_CC="$cc" FUZZ_CXX="$cc" FUZZ_CC_LOG="$log" FUZZ_OUT="$backup/fuzz-out" \
+        bash tools/fuzz.sh build digest || return 2
+    printf 'compiled %s\n' "$(tr '\n' ' ' <"$log")"
+    [[ "$(grep -c '^c/fvtrace_digest.c$' "$log")" == "$1" ]]
+}
 probe_fuzz() {
     local corpus="$backup/fuzz" replay=(env LEAN_ABORT_ON_PANIC=1 .lake/build/bin/fvtrace-fuzz replay)
     cp -R tests/fuzz "$corpus"
@@ -1367,6 +1384,26 @@ probe_fuzz() {
     expect fuzz-empty-target 'fuzz-replay digest: FAIL no inputs' "${replay[@]}" "$corpus"
     expect fuzz-panic-env 'set LEAN_ABORT_ON_PANIC=1' env -u LEAN_ABORT_ON_PANIC \
         .lake/build/bin/fvtrace-fuzz replay tests/fuzz
+    # The campaign build recompiles what a changed header reaches (a stand-in compiler that writes
+    # down each source it compiles: the sanitizers' runtime is no part of the question).
+    local cc="$backup/fuzz-cc"
+    cat >"$cc" <<'STUB'
+#!/usr/bin/env bash
+if [[ $1 == --version ]]; then echo stand-in; exit; fi
+while (($#)); do
+    case "$1" in
+    -c) printf '%s\n' "$2" >>"$FUZZ_CC_LOG" ;;
+    -o) : >"$2" ;;
+    esac
+    shift
+done
+STUB
+    chmod +x "$cc"
+    allow fuzz-objects-built fuzz_compiles 1
+    allow fuzz-objects-reused fuzz_compiles 0
+    keep c/hacl/Hacl_Krmllib.h
+    printf '\n// planted\n' >>c/hacl/Hacl_Krmllib.h
+    allow fuzz-objects-header fuzz_compiles 1
     keep Fvtrace/Json.lean
     keep tests/fuzz/json/planted-crash
     sed -i 's/| some 110 => out := out.push 10; j := j + 2/| some 110 => out := out.push 11; j := j + 2/' \
