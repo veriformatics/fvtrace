@@ -268,6 +268,15 @@ def appendLog (tg : Store.Target) (entry : Value) : IO (Option String) := do
     return none
   catch e => return some (toString e)
 
+/-- `appendLog` for one run of a command, whose first failure is told once + ends its logging: the
+replays still run, and the command exits 2. True once the log has failed (`failed` = before). -/
+def logRun (tg : Store.Target) (failed : Bool) (entry : Value) : IO Bool := do
+  if failed then return true
+  let some e ← appendLog tg entry | return false
+  complain s!"fvtrace: cannot write the replay log {tg.logFile}: {e}. Make its folder \
+    writable, or set FVTRACE_HOME to another data folder."
+  return true
+
 /-- Flags every command that works on a trace accepts. -/
 def located : List String := ["--project", "--trace"]
 
@@ -471,11 +480,7 @@ def pin (env : Store.Env) (args : List String) : IO UInt32 := do
         failed := failed + 1
         complain s!"  {id}: output not pinned ({", ".intercalate why}); a notice records the \
           failure until a replay passes"
-      unless logFailed do
-        if let some e ← appendLog tg (logEntry tg tracePath at_ "pin" id r.command why res) then
-          logFailed := true
-          complain s!"fvtrace: cannot write the replay log {tg.logFile}: {e}. Make its folder \
-            writable, or set FVTRACE_HOME to another data folder."
+      logFailed ← logRun tg logFailed (logEntry tg tracePath at_ "pin" id r.command why res)
   let cache ← Session.openCache tg
   let (pinned, problems) ←
     Receipt.pin (Replay.withResults t results) tg.project cache
@@ -581,11 +586,7 @@ def verify (env : Store.Env) (args : List String) : IO UInt32 := do
       else
         failed := failed + 1
         note s!"  {id}: failed ({", ".intercalate why})"
-      unless logFailed do
-        if let some e ← appendLog tg (logEntry tg tracePath at_ "verify" id r.command why res) then
-          logFailed := true
-          complain s!"fvtrace: cannot write the replay log {tg.logFile}: {e}. Make its folder \
-            writable, or set FVTRACE_HOME to another data folder."
+      logFailed ← logRun tg logFailed (logEntry tg tracePath at_ "verify" id r.command why res)
       fields := fields ++ [("passed", .bool why.isEmpty), ("reasons", .arr (why.map .str))]
     else fields := fields ++ [("reasons", .arr [])]
     if json then rows := rows.push fields

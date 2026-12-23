@@ -29,22 +29,20 @@ def outcome (a : Action) (header : String := "") : Nat × Option String × Strin
 
 def body (r : Reply) : Option Json.Value := (Json.parse r.body).toOption
 
-def problemKind (r : Reply) : Option String :=
+/-- The text at `key` of a reply that is a problem and nothing else. -/
+def problemField (key : String) (r : Reply) : Option String :=
   match body r with
-  | some (.obj [("problem", .obj ps)]) => match ps.lookup "kind" with
-    | some (.str k) => some k
+  | some (.obj [("problem", .obj ps)]) => match ps.lookup key with
+    | some (.str s) => some s
     | _ => none
   | _ => none
+
+def problemKind : Reply → Option String := problemField "kind"
+
+def problemMessage : Reply → Option String := problemField "message"
 
 def decidedKind : Action → Option String
   | .reply r => problemKind r
-  | _ => none
-
-def problemMessage (r : Reply) : Option String :=
-  match body r with
-  | some (.obj [("problem", .obj ps)]) => match ps.lookup "message" with
-    | some (.str m) => some m
-    | _ => none
   | _ => none
 
 /-- Record problems in the GUI's words (user rulings): on this computer the command to run; on a
@@ -108,9 +106,8 @@ def pureTests : TestM Unit := do
   checkEq "server: a POST to a foreign Host is refused"
     (outcome (decide c (req "/api/answer" (authorization := bearerOk) (method := .post)
       (host := some "evil.example:8718")))).1 421
-  checkEq "server: a foreign Host is refused (DNS rebinding)"
-    (outcome (decide c (req "/api/answer" (authorization := bearerOk) (method := .post)
-      (host := some "evil.example:8718")))).1 421
+  checkEq "server: a foreign Host is refused on a GUI file too (DNS rebinding)"
+    (outcome (decide c (req "/" (host := some "evil.example:8718")))).1 421
   checkEq "server: a missing Host is refused" (outcome (decide c (req "/" (host := none)))).1 421
   checkEq "server: the loopback names" (Cli.loopbackHosts 8718)
     ["fvtrace.localhost:8718", "localhost:8718", "127.0.0.1:8718", "[::1]:8718"]
@@ -192,6 +189,9 @@ def answerTests : TestM Unit := do
     check "server: an evaluated action refusal carries its unexpanded view"
       (refusedAction.status.toCode == 400 && problemKind refusedAction == some "action" &&
         (viewOf first).isSome && viewOf refusedAction == viewOf first) (bodyText refusedAction)
+    let moved ← answer c cache kept (some "00ff") "{\"whatif\":\"\",\"action\":\"missing\"}"
+    checkEq "server: an action refused at another view than the page's = 409 view, naming the view"
+      (moved.status.toCode, problemKind moved, viewOf moved) (409, some "view", viewOf first)
     for item in ["E9", "claim:missing", "fact:missing", "experiment:missing"] do
       let refused ← answer c cache kept (viewOf first)
         (Json.Value.obj [("whatif", .str ""), ("details", .str item)]).canonical

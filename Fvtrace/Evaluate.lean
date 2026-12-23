@@ -147,13 +147,14 @@ def runsAfter (A : Answers) (cl : List String) (e : Experiment) : List String :=
     else cl.filter (· != e.id)
   | none => cl.filter (· != e.id)
 
-/-- An experiment's lists (`kernel.md` V-details): its closure, those of it that must run first, the
-overrides its success raises, the moves of its success + its failure. -/
-def experimentLists (A : Answers) (e : Experiment) : List (String × Value) :=
-  let cl := A.closure [e.id]
+/-- An experiment's lists (`kernel.md` V-details) from its closure `cl` + the overrides `raised`
+that its success raises: both, those of the closure that must run first, the moves of its success +
+its failure. -/
+def experimentLists (A : Answers) (e : Experiment) (cl : List String) (raised : Overrides) :
+    List (String × Value) :=
   let losses := if e.failure.isEmpty then [] else A.failureMoves e
   [("closure", strs cl), ("runsAfter", strs (runsAfter A cl e)),
-   ("raises", overridesJson (A.raised cl)),
+   ("raises", overridesJson raised),
    ("wins", .arr ((A.successMoves cl).map moveJson)), ("losses", .arr (losses.map moveJson))]
 
 /-- An experiment's member of the envelope, its counts + flags read off its row (P-rows). -/
@@ -253,7 +254,9 @@ def claimLists (A : Answers) (c : Claim) : List (String × Value) :=
 /-- An item's lists (`kernel.md` V-details), the item resolved by its first match. -/
 def itemLists (t : Trace) (A : Answers) : Item → Except String (List (String × Value))
   | .experiment id => match t.experiments.find? (·.id == id) with
-    | some e => .ok (experimentLists A e)
+    | some e =>
+      let cl := A.closure [e.id]
+      .ok (experimentLists A e cl (A.raised cl))
     | none => .error s!"\"{id}\" is not an experiment on record"
   | .claim id => match A.lookups.claim? id with
     | some c => .ok (claimLists A c)
@@ -326,12 +329,16 @@ def completeWith (sc : Scenario) (A : Answers) (bindings : List Receipt.Binding)
   let item := fun (name : String) (lists : List (String × Value)) =>
     Value.obj ([("item", .str name)] ++ lists)
   let order := (A.experimentOrder ()).toArray
-  -- Each experiment's raised facts once, inverted: a fact's raisers in experiment order.
-  let raisers := Index.build compare (order.toList.zipIdx.flatMap fun (e, p) =>
-    (A.raised (A.closure [e.id])).map fun x => (x.1, p))
+  -- Each experiment's closure + raised facts once: its lists, and the facts it raises beside them.
+  let runs := order.toList.map fun e =>
+    let cl := A.closure [e.id]
+    let raised := A.raised cl
+    (item s!"experiment:{e.id}" (experimentLists A e cl raised), raised.map (·.1))
+  -- Inverted: a fact's raisers in experiment order.
+  let raisers := Index.build compare (runs.zipIdx.flatMap fun ((_, facts), p) => facts.map (·, p))
   .obj [("schema", .str "fvtrace.complete/1"),
     ("envelope", envelopeWith sc A bindings digest review),
-    ("items", .arr (order.toList.map (fun e => item s!"experiment:{e.id}" (experimentLists A e)) ++
+    ("items", .arr (runs.map (·.1) ++
       t.claims.map (fun c => item s!"claim:{c.id}" (claimLists A c)) ++
       t.facts.map (fun f => item s!"fact:{f.id}" [("raisedBy", strs
         ((raisers.group (cmp := compare) f.id).filterMap fun p => (order[p]?).map (·.id)))])))]

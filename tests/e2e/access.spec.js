@@ -163,6 +163,75 @@ test("a declared body past the cap is refused first: an empty 413", async () => 
   }
 });
 
+// Whatever it answers, the handler sends the same protective headers (server.md: a page of the
+// GUI's origin loads its own files alone, sits in no frame and turns no string into HTML; no copy is
+// kept), and no header that would let another origin read an answer or a cookie carry access.
+test("every answer of the server carries the same protective headers", async () => {
+  const web = await serveFvtrace();
+  const { hash, port } = new URL(web.url);
+  const token = new URLSearchParams(hash.slice(1)).get("token") ?? "";
+  const json = { "Content-Type": "application/json" };
+  /** @param {string} method @param {string} path @param {Record<string, string>} [headers]
+   * @returns {Promise<{ status: number | undefined, headers: http.IncomingHttpHeaders }>} */
+  const ask = (method, path, headers = {}) =>
+    new Promise((resolve, reject) => {
+      const options = { host: "127.0.0.1", port, method, path, headers };
+      const req = http.request(options, (res) => {
+        res.resume();
+        resolve({ status: res.statusCode, headers: res.headers });
+      });
+      req.on("error", reject);
+      req.end(method === "POST" ? JSON.stringify({ whatif: "" }) : undefined);
+    });
+  const protective = {
+    "content-security-policy": [
+      "default-src 'none'",
+      "script-src 'self'",
+      "style-src 'self'",
+      "img-src 'self'",
+      "connect-src 'self'",
+      "base-uri 'none'",
+      "form-action 'none'",
+      "frame-ancestors 'none'",
+      "require-trusted-types-for 'script'",
+      "trusted-types 'none'",
+    ].join("; "),
+    "x-content-type-options": "nosniff",
+    "x-frame-options": "DENY",
+    "referrer-policy": "no-referrer",
+    "cross-origin-opener-policy": "same-origin",
+    "cross-origin-resource-policy": "same-origin",
+    "cache-control": "no-store",
+  };
+  const others = new Set(
+    "allow connection content-length content-type date server x-fvtrace-view".split(" "),
+  );
+  const admitted = { ...json, Authorization: `Bearer ${token}` };
+  try {
+    /** @type {[number, string, string, Record<string, string>][]} */
+    const asked = [
+      [200, "GET", "/", {}],
+      [404, "GET", "/missing", {}],
+      [405, "POST", "/", {}],
+      [421, "GET", "/", { Host: "evil.example" }],
+      [403, "POST", "/api/answer", json],
+      [415, "POST", "/api/answer", { Authorization: admitted.Authorization }],
+      [200, "POST", "/api/answer", admitted],
+      [409, "POST", "/api/answer", { ...admitted, "X-Fvtrace-View": "0" }],
+    ];
+    const got = await Promise.all(
+      asked.map(async ([, method, path, headers]) => {
+        const answer = await ask(method, path, headers);
+        const kept = Object.entries(answer.headers).filter(([name]) => !others.has(name));
+        return { status: answer.status, headers: Object.fromEntries(kept) };
+      }),
+    );
+    expect(got).toEqual(asked.map(([status]) => ({ status, headers: protective })));
+  } finally {
+    await web.close();
+  }
+});
+
 // Old links carried the token in the query; the access check reads the `Authorization` header
 // alone (server.md Access), so a query token opens nothing.
 test("a token in the address query opens nothing (old links)", async () => {

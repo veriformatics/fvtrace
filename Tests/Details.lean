@@ -32,7 +32,9 @@ def oracles (name : String) (sc : Scenario) : TestM Unit := do
       | .ok d => ["closure", "runsAfter", "raises", "wins", "losses"].filterMap fun k =>
           (field d k).map (k, ·)
       | .error _ => []
-    checkEq s!"details ({name}): experiment:{e.id} = v1's lists" got (Evaluate.experimentLists R e)
+    let cl := R.closure [e.id]
+    checkEq s!"details ({name}): experiment:{e.id} = v1's lists" got
+      (Evaluate.experimentLists R e cl (R.raised cl))
   for c in t.claims do
     let got := match detailsOf sc s!"claim:{c.id}" with
       | .ok d => (field d "plan", field d "sentence", field d "incompatible")

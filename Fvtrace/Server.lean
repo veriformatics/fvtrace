@@ -170,13 +170,10 @@ def answer (cfg : Config) (cache : IO.Ref Receipt.Cache) (kept : Std.Mutex Kept)
       | .error p => set ({} : Kept); return problemReply cfg.shared p
     let key ← Digest.ofBytes bytes
     let st ← get
-    let fresh := fun _ : Unit => Session.checked cfg.target (decodeTraceWithin maxTraceBytes bytes)
     -- The trace + what its content alone decides, kept by its bytes (kernel.md P-cache).
-    let (tr, prep) ← match st.trace with
-      | some (k, tr, prep) => if k == key then pure (tr, prep) else match fresh () with
-        | .ok tr => pure (tr, ← Session.prepare tr)
-        | .error p => set ({} : Kept); return problemReply cfg.shared p
-      | none => match fresh () with
+    let (tr, prep) ← match st.trace.filter (·.1 == key) with
+      | some (_, kept) => pure kept
+      | none => match Session.checked cfg.target (decodeTraceWithin maxTraceBytes bytes) with
         | .ok tr => pure (tr, ← Session.prepare tr)
         | .error p => set ({} : Kept); return problemReply cfg.shared p
     set { st with trace := some (key, tr, prep) }
@@ -190,12 +187,17 @@ def answer (cfg : Config) (cache : IO.Ref Receipt.Cache) (kept : Std.Mutex Kept)
       | some (v', A, _) => if v' == v then A else Answers.fast l.scenario
       | none => Answers.fast l.scenario
     let v0 ← Session.viewOf l
+    let moved := fun (v : String) => view.any (· != v)
+    let viewProblem := problemJson .conflict "view"
+      "The claims or their evidence changed, so this page shows them again."
     let (l', v) ← match r.action with
       | some a => match Evaluate.expandWith tr (answersAt l v0) a with
         | .ok o =>
           let l' := { l with scenario := { l.scenario with overrides := o } }
           pure (l', ← Session.viewOf l')
-        | .error m => return (problemReply cfg.shared (.badAction m)).withView v0
+        | .error m =>
+          let refused := if moved v0 then viewProblem else problemReply cfg.shared (.badAction m)
+          return refused.withView v0
       | none => pure (l, v0)
     let A := answersAt l' v
     let text := match st.last with
@@ -203,9 +205,7 @@ def answer (cfg : Config) (cache : IO.Ref Receipt.Cache) (kept : Std.Mutex Kept)
       | none => none
     set { st with trace := some (key, tr, prep), last := some (v, A, text) }
     let tagged := fun (rep : Reply) => rep.withView v
-    if view.any (· != v) then
-      return tagged (problemJson .conflict "view"
-        "The claims or their evidence changed, so this page shows them again.")
+    if moved v then return tagged viewProblem
     match r.details with
     | some item => return match Evaluate.detailsWith l'.scenario A l'.digest l'.review item with
       | .ok d => tagged (json .ok d)
