@@ -24,7 +24,7 @@ namespace Check
 inductive Rule where
   | ids | refs | subject | entail | needs | route | outcome | receipt | path | prospective
   | variant | exclusion | consistent | waiver | kind
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq, Repr
 
 def Rule.all : List Rule :=
   [.ids, .refs, .subject, .entail, .needs, .route, .outcome, .receipt, .path, .prospective,
@@ -42,7 +42,7 @@ structure Violation where
   /-- RFC 6901 pointer into the trace document. -/
   path : String
   message : String
-  deriving Repr, Inhabited
+  deriving Repr
 
 /-- Lint rule ids a waiver may name. -/
 def lintRules : List String := Lint.rules.map (·.1)

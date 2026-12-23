@@ -17,7 +17,7 @@ structure Diag where
   /-- RFC 6901 pointer into the trace document. -/
   path : String
   message : String
-  deriving Repr, BEq, Inhabited
+  deriving Repr
 
 def escapeSegment (s : String) : String :=
   (s.replace "~" "~0").replace "/" "~1"

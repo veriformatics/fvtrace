@@ -42,7 +42,6 @@ inductive Item where
   | experiment (id : String)
   | claim (id : String)
   | fact (id : String)
-  deriving BEq, Repr
 
 namespace Item
 

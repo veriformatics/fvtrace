@@ -13,17 +13,14 @@ structure Import where
   name : String
   /-- 0 function · 1 table · 2 memory · 3 global · 4 tag. -/
   kind : Nat
-  deriving Repr, BEq, DecidableEq
 
 structure Export where
   name : String
   kind : Nat
-  deriving Repr, BEq, DecidableEq
 
 structure Module where
   imports : List Import := []
   exports : List Export := []
-  deriving Repr, BEq
 
 abbrev P := StateT Nat (ReaderT ByteArray (Except String))
 

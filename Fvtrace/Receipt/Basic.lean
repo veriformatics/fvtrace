@@ -17,7 +17,7 @@ structure Binding where
   /-- `changed <path>` · `missing <path>` · `outside <path>` · `not a file <path>` ·
   `statement-changed`. -/
   reasons : List String
-  deriving Repr, BEq
+  deriving BEq
 
 inductive ReviewState where
   | draft

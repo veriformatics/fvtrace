@@ -14,7 +14,7 @@ structure Entry where
   key : String
   sha256 : String
   url : String
-  deriving Repr, BEq, Inhabited
+  deriving Inhabited
 
 def isHex (n : Nat) (s : String) : Bool :=
   s.length == n && s.all fun c => c.isDigit || ('a' ≤ c && c ≤ 'f')

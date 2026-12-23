@@ -138,7 +138,6 @@ inductive NoticeChange where
   | set (notice : ReplayFailure)
   | clear
   | keep
-  deriving DecidableEq, Repr
 
 /-- `verify --run` on `date`: a pass clears, a verifier failure or a changed output sets; `output
 not pinned` is no verifier failure, so the notice stays as it was. -/

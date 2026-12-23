@@ -17,7 +17,7 @@ inductive Value where
   | str (s : String)
   | arr (xs : List Value)
   | obj (kvs : List (String × Value))
-  deriving Repr, Inhabited
+  deriving Repr
 
 /-- `f` holds for every pair of same-position elements, a loop (`List.zip` recurses once per
 element: the page engine's WebAssembly stack overflows near 9,600). -/
@@ -43,7 +43,7 @@ def maxDepth : Nat := 64
 structure ParseError where
   offset : Nat
   message : String
-  deriving Repr, BEq
+  deriving Repr
 
 /-- 1-based line and column (in bytes) of a byte offset. -/
 def lineCol (input : ByteArray) (offset : Nat) : Nat × Nat := Id.run do

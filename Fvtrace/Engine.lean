@@ -18,7 +18,7 @@ inductive EStatus where
   | «open»
   | violated
   | stale
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq, Repr
 
 def EStatus.ofStatus : Status → EStatus
   | .proved => .proved | .checked => .checked | .assumed => .assumed
@@ -44,7 +44,7 @@ inductive State where
   | «open»
   | conditional
   | can
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq, Repr
 
 def State.rank : State → Nat
   | .cannot => 0 | .«open» => 1 | .conditional => 2 | .can => 3

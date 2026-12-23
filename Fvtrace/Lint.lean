@@ -17,7 +17,6 @@ structure Warning where
   message : String
   /-- The recorded reason, when a waiver covers this warning. -/
   waived : Option String := none
-  deriving Repr, Inhabited, BEq
 
 /-- Whether claim `c` needs a fact of kind `k`. -/
 def needsKind (L : Lookups) (c : Claim) (k : Kind) : Bool :=

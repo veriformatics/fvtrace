@@ -244,7 +244,6 @@ scanner. -/
 /-- The reference's state: what the next non-whitespace byte must be. -/
 inductive Expect where
   | value | firstElem | firstKey | key | colon | next
-  deriving BEq, Inhabited
 
 /-- The first position at or after `i` whose byte fails `keep` (or the end). -/
 def scanWhile (b : ByteArray) (keep : UInt8 → Bool) (i : Nat) : Nat :=

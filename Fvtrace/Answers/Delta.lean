@@ -228,7 +228,6 @@ structure Counts where
   violated : Nat
   unverified : Nat
   unrested : Nat
-  deriving BEq, Repr
 
 def Counts.of (eff : String → EStatus) (rests : String → Bool) (needs : List String) : Counts :=
   { violated := needs.countP (eff · == .violated)

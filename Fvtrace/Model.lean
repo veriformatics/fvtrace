@@ -15,7 +15,7 @@ inductive Status where
   | tested
   | «open»
   | violated
-  deriving DecidableEq, Repr, Inhabited, Hashable
+  deriving DecidableEq, Repr, Inhabited
 
 /-- How a fact could be verified; bounds the status it may reach. -/
 inductive Route where
@@ -71,7 +71,7 @@ structure Analysis where
   title : String
   summary : String
   source : Option String := none
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq, Repr
 
 structure Subject where
   id : String
@@ -90,14 +90,14 @@ structure Artifact where
   path : String
   sha256 : Option String := none
   role : Option String := none
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq, Repr
 
 /-- A replay's last verifier failure, kept until a run passes (`kernel.md` § Replay, Notice):
 `reason` = `timeout` · `cannot start` · `exit N` · `output changed`. -/
 structure ReplayFailure where
   date : String
   reason : String
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq, Repr
 
 /-- A verifier command fvTrace re-runs on request (`fvtrace verify --run`): program, then
 arguments, run without a shell; `output` = SHA-256 of its standard output, pinned by
@@ -106,7 +106,7 @@ structure Replay where
   command : List String
   output : Option String := none
   failed : Option ReplayFailure := none
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq, Repr
 
 structure Evidence where
   summary : String
@@ -182,7 +182,7 @@ structure Waiver where
   rule : String
   claim : String
   reason : String
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq, Repr
 
 structure Review where
   reviewer : String
@@ -201,7 +201,7 @@ structure Trace where
   exclusions : List Exclusion := []
   waivers : List Waiver := []
   review : Option Review := none
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq, Repr
 
 /-- `t` with `g id r` in place of each replay `r` of a fact or exclusion `id`. -/
 def Trace.mapReplays (t : Trace) (g : String → Replay → Replay) : Trace :=
