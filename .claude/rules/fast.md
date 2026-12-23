@@ -32,6 +32,7 @@ paths:
   - "tools/scale.mjs"
   - "tools/scale.sh"
   - "tools/scale-gui.mjs"
+  - "tools/scale-page.mjs"
   - "tools/scale-host.mjs"
   - "tools/compare.sh"
 ---
