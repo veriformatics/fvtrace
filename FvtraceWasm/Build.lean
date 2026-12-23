@@ -69,12 +69,12 @@ def pythonFrom (cands : List String) : IO String := do
 
 def python : IO String := pythonFrom ["python3", "python"]
 
-/-- Runs `tasks` on Lean's thread pool (one worker per processor); every failure is counted, the
-first five shown. -/
 def errorOf {α : Type} : Except IO.Error α → Option String
   | .error e => some (toString e)
   | .ok _ => none
 
+/-- Runs `tasks` on Lean's thread pool (one worker per processor); every failure is counted, the
+first five shown. -/
 def parallel {α : Type} (tasks : Array (IO α)) : IO (Array α) := do
   let running ← tasks.mapM (IO.asTask ·)
   let mut out := #[]

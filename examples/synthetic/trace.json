@@ -69,7 +69,7 @@
       "id": "R1",
       "subject": "S",
       "kind": "provenance",
-      "text": "The samples were split into the two groups at random, before anything was known about their marker levels.",
+      "text": "Before anything was known about their marker levels, the samples were split at random into the treated group and the control group. Every split into groups of these sizes was equally likely.",
       "status": "assumed",
       "route": "human-ruling",
       "why": "Otherwise another difference between the groups could explain the result."
@@ -87,7 +87,7 @@
       "id": "EN1",
       "subject": "S",
       "kind": "entailment",
-      "text": "When samples are split at random and do not affect each other, the group difference matches the average effect of the treatment, on average across all possible splits.",
+      "text": "When every split into groups of these sizes is equally likely and samples do not affect each other, the group difference matches the average effect of the treatment, on average across all those splits.",
       "status": "proved",
       "route": "lean",
       "evidence": {
@@ -100,7 +100,7 @@
         ],
         "verifier": "Lean 4.35.0",
         "statement": "randomization_effect",
-        "statementDigest": "26d85ecdefa910b0f1b9991bbd7d172efbd37b72b176ef03d7d946d8b9309b0d"
+        "statementDigest": "2fa3c31ae33dec2be4183a546f707b28616a81030564d7f662f1fb123a21fa3c"
       },
       "why": "It is the reason the difference can be read as the effect of the treatment."
     },
@@ -108,7 +108,7 @@
       "id": "EN2",
       "subject": "S",
       "kind": "entailment",
-      "text": "If the treatment did nothing, checking every possible split of the samples shows how often chance alone gives a difference this large.",
+      "text": "If the treatment did nothing, counting every split into groups of these sizes shows how often chance alone gives a difference this large.",
       "status": "open",
       "route": "lean",
       "why": "It is the reason the data can say how rarely chance gives this difference."
@@ -175,7 +175,7 @@
       "kind": "dry",
       "effort": "days",
       "title": "Check the result",
-      "method": "Finish the proof that counting every possible split gives the chance of this difference, then run its proved checker on the result table.",
+      "method": "Finish the proof that counting every split into groups of these sizes gives the chance of this difference, then run its proved checker on the result table.",
       "resources": "Result table and the records of the groups.",
       "success": {
         "EN2": "proved",

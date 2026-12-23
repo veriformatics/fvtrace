@@ -21,15 +21,19 @@ fvTrace checks the trace and decides every verdict. fvTrace never calls a langua
 | **Pending verification** | At least one fact is open, only tested, or its evidence changed. |
 | **Claim not possible** | A fact is violated, the claim needs two facts that a verified or assumed exclusion rules out together, or a what-if conflicts. |
 
+These are the meanings for the facts as recorded. A what-if supposes the status of some facts, and a
+supposed status needs no evidence.
+
 Each claim also needs one *entailment* fact, its reasoning: "these facts entail the claim as
-worded". A claim that only restates one result needs no entailment fact. Only background conditions can be assumed, for example how the samples were collected,
-or that they are independent. A reasoning, result, measurement, calculation, implementation or
-data-flow fact must be verified. So must such a fact reused on other data (an `instantiation`,
-listed after the fact that it reuses).
-If the trace records one as `assumed`, `fvtrace check` reports an error. Thus a claim whose reasoning is a person's judgment reads **Pending verification** at
-best. Some conditions hold for every claim: the records are honest, the instruments work, and the
-labels are correct. Do not list these universal premises as facts of each claim. The review
-vouches for them once. Until a reviewer signs off the trace, every verdict is provisional.
+worded". A claim that only restates one result needs no entailment fact. Only background conditions
+can be assumed, for example how the samples were collected, or that they are independent. A
+reasoning, result, measurement, calculation, implementation or data-flow fact must be verified. So
+must such a fact reused on other data (an `instantiation`, listed after the fact that it reuses). If
+the trace records one as `assumed`, `fvtrace check` reports an error. Thus a claim whose reasoning
+is a person's judgment reads **Pending verification** at best. Some conditions hold for every claim:
+the records are honest, the instruments work, and the labels are correct. Do not list these
+universal premises as facts of each claim. The review vouches for them once. Until a reviewer signs
+off the trace, every verdict is provisional.
 
 ## Install
 
@@ -104,10 +108,10 @@ in an SSH session, it prints a link instead. In an SSH session, forward the port
 (`ssh -L 8718:localhost:8718 HOST`). Then open the link on your own computer. To get the link in
 every case, add `--no-browser`. To learn the page, press **Take the tour**.
 
-- Each claim shows a plain headline. To read the exact statement that the proofs cover, open
-  **Show the exact statement**.
-- Below the headline, each line names a fact that holds the claim back or that the claim
-  assumes, with the reason that the claim needs it.
+- Each claim shows its headline. A claim without a headline shows its exact statement, which is what
+  the proofs cover. When the two differ, open **Show the exact statement** to read it.
+- Below the claim's words, each line names a fact that holds the claim back or that the claim
+  assumes. If the trace says why the claim needs the fact, the line shows that reason too.
 - A diagram under the claim shows each fact that the claim needs, one symbol for each fact. To
   suppose that a fact has the best status that its route allows, press its symbol. fvTrace then
   shows every verdict under that supposition. The address of the page keeps it. To return,
@@ -129,7 +133,7 @@ every case, add `--no-browser`. To learn the page, press **Take the tour**.
 |---|---|
 | `fvtrace init` | Creates the trace of the project and shows where it is. |
 | `fvtrace path` | Prints the location of the trace. |
-| `fvtrace check [--strict]` | Checks the trace and the evidence of each verified fact. With `--strict`, a warning without a waiver, changed evidence or a failed replay also fails. |
+| `fvtrace check [--strict]` | Checks the trace and the evidence of each verified fact. With `--strict`, a warning without a waiver, changed evidence or the notice of a failed replay also fails. |
 | `fvtrace pin [--replay]` | Records the SHA-256 of each evidence file and statement. With `--replay`, it first runs each replay command. It records the SHA-256 of its output. A replay that fails keeps the pin. It leaves a notice on its fact. |
 | `fvtrace verify [--run \| --log]` | Lists the replay command of each fact. With `--run`, it runs each command. It checks that the command exits with 0 and prints the same output as when it was pinned. With `--log`, it shows every replay that ran for the project. It shows how each ended. |
 | `fvtrace review --reviewer NAME` | Records that NAME reviewed the current trace. The review vouches that the claims and facts match the study. It vouches that each headline says no more than its exact statement. It vouches that the universal premises hold. |
@@ -139,7 +143,7 @@ every case, add `--no-browser`. To learn the page, press **Take the tour**.
 | `fvtrace plan CLAIM` | Shows the set of suggested experiments that raises the claim as far as they allow, the cheapest among those. |
 | `fvtrace eval [--details ITEM \| --complete]` | Prints the evaluation as JSON, for agents and scripts. With `--details ITEM`, it prints the details of one claim, fact or experiment. With `--complete`, it prints the details of every item too. |
 | `fvtrace serve` | Shows the claims in a browser. |
-| `fvtrace export --html FILE` | Writes one page that opens in any browser, also offline, and computes what-ifs there. |
+| `fvtrace export --html FILE` | Writes one page that opens in any browser, also offline. In a browser that runs WebAssembly, it also computes what-ifs. |
 | `fvtrace export --bundle DIR` | Writes the trace and copies of its evidence files. |
 | `fvtrace skills install` | Installs the skill for coding agents. |
 | `fvtrace schema` | Prints the JSON Schema of the trace format. |
@@ -191,26 +195,28 @@ A trace is one JSON file. `fvtrace schema` prints its full format. The main part
   evidence files of every verified fact again. For large files, add `--cached` to
   `claims`, `gaps`, `experiments`, `plan` or `serve`. It reuses the digest of a file that kept
   its size and modification time. This is faster, but it misses an edit that keeps both.
-- **Replay**: a fact's evidence can also name a command that checks the fact again, for example
-  a build that prints the statement that a proof covers: `"replay": {"command": ["lake",
-  "build"]}`. The digests cannot see a change outside the pinned files, for example a definition
-  that the statement uses. A replay can. `fvtrace pin --replay` records the SHA-256 of the
-  command's output. `fvtrace verify --run` runs the command again. It fails when the command
-  exits with another code than 0. It also fails when the command prints another output. A replay never changes a verdict. The
-  command runs in the project folder with your rights. It can write there, for example its
-  build files. Nothing runs without `--run` or `--replay`. Before you use them on a trace from
-  someone else, for example a bundle, run `fvtrace verify` to read the commands. Use `--run` only
-  when you trust them.
-- **Failed replays**: when a replay fails, `pin --replay` still records the digests. Both
-  commands write a notice into the trace. The notice gives the date and the reason (`exit 1`,
-  `timeout`, `cannot start` or `output changed`). If `pin --replay` never recorded the output of a command,
-  `verify --run` fails that replay. It writes no notice. An exit code of 0 alone shows neither
-  agreement nor a failure. Run `fvtrace pin --replay` first. The next replay of that fact that passes removes the notice. So
-  `verify --run` can also rewrite the trace file. `fvtrace check` shows each notice.
-  `check --strict` fails while one is there. The page shows a line under the review line. The
-  fact's details show the date and the reason. A notice does not change the review. Every
-  replay that runs, passed or failed, also goes into a log in the data folder. `fvtrace verify
-  --log` shows it. The log keeps each command and the end of its error output.
+- **Replay**: a fact's evidence can also name a command that checks the fact again, for example a
+  script that builds a proof and prints the statement that it covers: `"replay": {"command":
+  ["bash", "tools/print-statement.sh"]}`. The digests cannot see a change outside the pinned files,
+  for example in a definition that the statement uses. A replay can, when the command prints what
+  changed. `fvtrace pin --replay` records the SHA-256 of the command's output. `fvtrace verify
+  --run` runs the command again. It fails when the command exits with another code than 0. It also
+  fails when the command prints another output. So the command must print the same bytes on each
+  run. Send progress messages, for example those of `lake build`, to the standard error. A replay
+  never changes a verdict. The command runs in the project folder with your rights. It can write
+  there, for example its build files. Nothing runs without `--run` or `--replay`. Before you use
+  them on a trace from someone else, for example a bundle, run `fvtrace verify` to read the
+  commands. Use `--run` only when you trust them.
+- **Failed replays**: when a replay fails, `pin --replay` still records the digests. Both commands
+  write a notice into the trace. The notice gives the date and the reason (`exit 1`, `timeout`,
+  `cannot start` or `output changed`). The next replay of that fact that passes removes the notice.
+  So `verify --run` can also rewrite the trace file. When a command exits with 0 but `pin --replay`
+  never recorded its output, `verify --run` fails that replay without a notice, because the exit
+  code alone shows neither agreement nor a failure. Run `fvtrace pin --replay` first. `fvtrace
+  check` shows each notice. `check --strict` fails while one is there. The page shows a line under
+  the review line. The fact's details show the date and the reason. A notice does not change the
+  review. Every replay that runs, passed or failed, also goes into a log in the data folder.
+  `fvtrace verify --log` shows it. The log keeps each command and the end of its error output.
 - **Subjects**: what the facts are about. The existing analysis is one subject. Data that an
   experiment would create is another subject. Such an experiment can raise claims about the new
   data, never the claims of the existing analysis.
@@ -323,37 +329,37 @@ page show it in the details of the fact. You can check it when you review.
 
 ## How fvTrace verifies itself
 
-The rules that decide each verdict are Lean 4 definitions. The guarantees that the verdicts
-rely on are Lean theorems, stated in `Fvtrace/Spec` and proved in `Fvtrace/Proofs`. Examples:
-"Fully supported" holds only when every fact is verified with current evidence. "Conditional"
-holds only when the facts that must be verified are verified. A claim with a human ruling for its
-entailment reads neither of the two. A suggested plan is the best that the suggested experiments
-allow. `bash tools/trust.sh` checks every proof again with independent
-kernels (lean4lean and nanoda). It skips the check only when the same proofs, compiled by the same
-toolchain, already passed it. The well-formedness check that `fvtrace check` applies to a
-decoded trace is proved to accept exactly the well-formed traces. The JSON decoding before it is
+The rules that decide each verdict are Lean 4 definitions. The guarantees that the verdicts rely on
+are Lean theorems, stated in `Fvtrace/Spec` and proved in `Fvtrace/Proofs`. Examples: On the facts
+as recorded, "Fully supported" holds only when every fact that the claim needs is verified and its
+receipt is current. "Conditional" holds only when the facts that must be verified are verified. A
+claim with a human ruling for its entailment reads neither of the two. A suggested plan is the best
+that the suggested experiments allow. `bash tools/trust.sh` checks every proof again with
+independent kernels (lean4lean and nanoda). It skips the check only when the same proofs, compiled
+by the same toolchain, already passed it. The well-formedness check that `fvtrace check` applies to
+a decoded trace is proved to accept exactly the well-formed traces. The JSON decoding before it is
 tested, not proved.
 
 The `fvtrace` program does not run those definitions directly. It reads a trace through sorted
-indexes and keeps the results that it uses again. `tools/scale.sh` times it on generated traces
-of up to 16 MiB against fixed limits (see "Development"). Lean theorems
-prove that these fast paths give the same answers as the definitions, for every trace and every
-what-if (`Fvtrace/Spec/Fast.lean`). Thus the other guarantees cover what the program shows.
+indexes and keeps the results that it uses again. `tools/scale.sh` times it on generated traces of
+up to 16 MiB against fixed limits (see "Development"). Lean theorems prove that these fast paths
+give the same answers as the definitions, for every trace and every what-if
+(`Fvtrace/Spec/Fast.lean`). Thus the other guarantees cover what the program shows.
 
 `examples/fvtrace/trace.json` applies fvTrace to itself. Seven of its claims read **Fully
 supported**. Each of these seven says what one, two or three Lean theorems prove. Its entailment
 fact is that proof. One of them says that the fast paths give the same answers as the definitions.
-Two claims read **Pending verification**, because facts that they need are tested but not
-proved:
+Two claims read **Pending verification**, because facts that they need are tested but not proved:
 
 - The receipt claim ("Fully supported" means unchanged evidence) needs the file check of the
   receipts and the call of the verified HACL* SHA-256 code.
 - An overlooked direction (no page at another web address, such as another site or another server
   on this computer, can read what `fvtrace serve` shows) needs the access check of the server.
 
-Each proof fact of the self-trace also has a replay. `tools/statement.sh` builds fvTrace. It
-prints every definition that the theorem's statement uses. If one of these definitions changes
-while the pinned proof files stay the same, `fvtrace verify --run` fails for that fact.
+Each proof fact of the self-trace also has a replay. `tools/statement.sh` builds fvTrace. It prints
+the version of Lean and every definition of fvTrace that the theorem's statement uses. It leaves out
+the definitions of Lean's own library. If one of the printed definitions changes while the pinned
+proof files stay the same, `fvtrace verify --run` fails for that fact.
 
 The exported page runs the same Lean definitions. `lake build` compiles them, with the Lean
 runtime, to WebAssembly. A test gives the page's engine and the native engine (the code that the

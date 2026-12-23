@@ -25,8 +25,9 @@ def LookupsAgree : Prop :=
     ∀ bindings : List Receipt.Binding,
       (Receipt.BindingIndex.of bindings).find = fun id => bindings.find? (·.id == id)
 
-/-- The canonical form of a JSON object (the input of every digest) orders its members exactly as
-the insertion sort that it replaces: by key, and members with equal keys in reversed order. -/
+/-- The canonical form of a JSON object (the input of the statement and review digests) orders its
+members exactly as the insertion sort that it replaces: by key, and members with equal keys in
+reversed order. -/
 def SortMembersAgree : Prop :=
   ∀ kvs : List (String × Json.Value), Json.sortMembers kvs = kvs.foldr Json.insertBy []
 

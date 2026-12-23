@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # CI's Lean install: elan from tools/tools.lock (sha256-verified, tools/fetch-tools.sh), then the
 # toolchain named in lean-toolchain. Every download is bounded + retried, so a stalled server fails
-# the step within minutes (the workflow step's `timeout-minutes` is the outer bound); an unbounded
-# install once held a job until its 60 min timeout. Adds elan's bin folder to $GITHUB_PATH.
+# the step within minutes instead of holding the job to its limit (the workflow step's
+# `timeout-minutes` = the outer bound). Adds elan's bin folder to $GITHUB_PATH.
 # Usage: tools/install-lean.sh
 set -euo pipefail
 

@@ -71,7 +71,7 @@ test("another server on this computer learns no credential", async ({ page }) =>
 
 // Two tabs on one origin around a restart on a fixed port: an older tab's request carries the
 // previous run's stored token, and its 403 lands after a newer tab stored the current run's token.
-// The refusal retires the refused token alone (reviewer-1 F1).
+// The refusal retires the refused token alone.
 test("a late refusal of an old token keeps the token another tab stored since", async ({
   context,
 }) => {

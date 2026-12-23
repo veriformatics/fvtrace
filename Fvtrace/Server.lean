@@ -12,10 +12,10 @@ digest cache.
 Access: every request must use its route's method (GET for the GUI files, POST for the answer
 route) and name an allowed `Host` (a page on another site that rebinds its DNS name to this address
 is refused). The GUI files, open source, answer anyone who passes that; the claims
-(`POST /api/answer`) answer only a request carrying the run's random token as
-`Authorization: Bearer`. The page keeps the token in its own origin's storage: no cookie, since
-cookies ignore ports and would reach every server on the host. Responses forbid framing, sniffing,
-inline script and HTML-string DOM sinks (Trusted Types).
+(`POST /api/answer`) answer only a request carrying the run's token (random, or the text of
+`--token-file`) as `Authorization: Bearer`. The page keeps it in its own origin's storage: no
+cookie, since cookies ignore ports and would reach every server on the host. Responses forbid
+framing, sniffing, inline script and HTML-string DOM sinks (Trusted Types).
 -/
 
 namespace Fvtrace.Server
@@ -60,7 +60,7 @@ def csp : String :=
   "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; " ++
   "require-trusted-types-for 'script'; trusted-types 'none'"
 
-/-- Headers every response carries. -/
+/-- Headers of every response that the handler makes (the framing layer's 413 comes before it). -/
 def fixedHeaders : List (String × String) :=
   [("Content-Security-Policy", csp), ("X-Content-Type-Options", "nosniff"),
    ("X-Frame-Options", "DENY"), ("Referrer-Policy", "no-referrer"),

@@ -249,22 +249,10 @@
           "$ref": "#/$defs/text"
         },
         "success": {
-          "type": "object",
-          "propertyNames": {
-            "$ref": "#/$defs/id"
-          },
-          "additionalProperties": {
-            "$ref": "#/$defs/status"
-          }
+          "$ref": "#/$defs/outcome"
         },
         "failure": {
-          "type": "object",
-          "propertyNames": {
-            "$ref": "#/$defs/id"
-          },
-          "additionalProperties": {
-            "$ref": "#/$defs/status"
-          }
+          "$ref": "#/$defs/outcome"
         },
         "requires": {
           "type": "array",
@@ -336,6 +324,16 @@
     "id": {
       "type": "string",
       "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,63}$"
+    },
+    "outcome": {
+      "description": "The status that each fact gets, by the id of the fact.",
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/id"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/status"
+      }
     },
     "question": {
       "type": "object",

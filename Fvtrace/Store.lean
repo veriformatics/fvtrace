@@ -6,11 +6,11 @@ import Fvtrace.Json
 # Where fvTrace keeps its files
 
 One folder per project in fvTrace's data folder (`FVTRACE_HOME`, else the platform data folder +
-`fvtrace`): `trace.json`, `project.json` (the project folder it belongs to) and `cache.json`
-(artifact digests); beside them `serve/` (mode 0700): the page that sends the browser to a
-running `fvtrace serve`, the run's token inside (`Cli.openBrowser`). fvTrace writes into the
-project folder only where the user points it there: `--trace` naming a file in it, `FVTRACE_HOME`
-or `skills install --dir` inside it.
+`fvtrace`): `trace.json`, `project.json` (the project folder it belongs to), `cache.json`
+(artifact digests) and `replays.log`; beside them `serve/` (mode 0700): the page that sends the
+browser to a running `fvtrace serve`, the run's token inside (`Cli.openBrowser`). fvTrace writes
+into the project folder only where the user points it there: `--trace` naming a file in it,
+`FVTRACE_HOME` or `skills install --dir` inside it.
 -/
 
 namespace Fvtrace.Store
@@ -93,8 +93,9 @@ def ensureHome (home : System.FilePath) (own : Bool) : IO Unit := do
 /-- A 255-byte component leaves room for `-` + twelve digest digits. -/
 def entryPrefixBytes : Nat := 255 - 1 - 12
 
-/-- `<bounded folder name>-<12 hex digits of SHA-256 of its real path>`: readable + distinct for
-same-named folders; a short basename keeps its existing entry. -/
+/-- `<bounded folder name>-<12 hex digits of SHA-256 of its path>`: readable + distinct for
+same-named folders. `resolve` gives the path: the project's real path, or the link's own when the
+project folder was named through one. -/
 def entryName (project : System.FilePath) : IO String := do
   let name := (project.fileName.getD "project").map fun c =>
     if c.isAlphanum || c == '-' || c == '_' || c == '.' then c else '-'
@@ -106,7 +107,7 @@ def entryName (project : System.FilePath) : IO String := do
   return s!"{stem}-{String.ofList (digest.toList.take 12)}"
 
 structure Target where
-  /-- The trace a command reads (`pin` + `review` write it back). -/
+  /-- The trace a command reads (`pin`, `review` + `verify --run` write it back). -/
   trace : System.FilePath
   /-- The project folder (real path): receipts are checked against it. -/
   project : System.FilePath

@@ -25,12 +25,16 @@ A status above the route's ceiling is an error (`fvtrace check`). Must-verify ki
 
 ## Verdict of a claim (decided by fvtrace)
 
+On the facts as recorded:
+
 - **Fully supported**: every need, the entailment included, is verified with a current receipt.
 - **Conditional**: no need is violated, every must-verify need is verified, and the other needs are verified or assumed. The claim is stated as "Assuming …: claim".
 - **Pending verification**: some need is open, tested or stale.
 - **Claim not possible**: a need is violated, the claim needs both sides of a verified or assumed exclusion, or a what-if conflicts.
 
-An entailment that only a person can rule on keeps the claim at Pending verification. Reword the claim to what a proof can cover. Or split the judgment out as a separate, contestable background condition. Never use a condition that only restates "the conclusion follows". A subject that a new experiment would create holds only `open` facts until the experiment runs.
+A what-if supposes statuses. A supposed status counts without a receipt, so a verdict under a what-if shows no evidence.
+
+An entailment that only a person can rule on holds the claim at Pending verification at best. Reword the claim to what a proof can cover. Or split the judgment out as a separate, contestable background condition. Never use a condition that only restates "the conclusion follows". A subject that a new experiment would create holds only `open` facts until the experiment runs.
 
 ## Experiment outcomes
 

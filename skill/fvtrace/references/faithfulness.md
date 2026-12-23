@@ -159,12 +159,12 @@ the summary after the review makes the review stale.
 
 ## A replay that shows the statement
 
-A replay can print the statement, the definitions that it uses and its axioms. Then a later
-change to one of them makes `fvtrace verify --run` fail. In a Lake project, on a system with `sh`,
-the command can be:
+A replay can print the statement, the definitions that it uses and its axioms. `fvtrace verify
+--run` then fails when a later change alters that output. A change that the output does not show
+passes. In a Lake project, on a system with `sh`, the command can be:
 
 ```json
-["sh", "-c", "lake build MyAnalysis.Result >&2 && printf '%s\\n' 'import MyAnalysis.Result' '#check @MyAnalysis.mean_rise' '#print MyAnalysis.meanLevel' '#print axioms MyAnalysis.mean_rise' | lake env lean --stdin"]
+["sh", "-c", "lake build MyAnalysis.Result >&2 && printf '%s\\n' 'import MyAnalysis.Result' '#check @MyAnalysis.mean_rise' '#print MyAnalysis.meanLevel' '#print axioms MyAnalysis.mean_rise' 'set_option pp.all true' '#check @MyAnalysis.mean_rise' '#print MyAnalysis.meanLevel' | lake env lean --stdin"]
 ```
 
 - The command builds the module first. `lean` reads the last build of a module that it imports.
@@ -173,6 +173,10 @@ the command can be:
 - `#check` shows the name of a definition, not its value. Add one `#print` line for each
   definition of the analysis that the statement uses, also the definitions that those definitions
   use. A definition that the replay does not print can change. The replay then still passes.
+- The first lines are for you to read. Lean leaves the types of numbers and operations out of them:
+  `3 / 2 = 1` looks the same for natural numbers, where it is true, and for real numbers, where it
+  is false. The lines after `set_option pp.all true` print every type. So a changed type changes the
+  output.
 
 Read the output before you record `proved`. `fvtrace pin --replay` pins the output that the command
 prints, also when the output shows `sorryAx`. The command exits with 0 when a proof uses `sorry`.

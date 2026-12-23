@@ -2,7 +2,7 @@ import Fvtrace.Evaluate
 import Fvtrace.Spec.WellFormed
 
 /-!
-# What the engine guarantees (contract G1–G11)
+# What the engine guarantees (contract G1–G13)
 
 Each claim below is about the shipped engine (`Fvtrace.Scenario`, `Fvtrace.Evaluate`); its proof
 lives in `Fvtrace.Proofs`. "Verified" = `proved` or `checked`; a scenario = a trace, the receipt
@@ -53,8 +53,8 @@ def RulingCeiling : Prop :=
     (f.route = .humanRuling ∨ f.route = .empirical) → (s.final c).rank ≤ 1
 
 /-- G12: a claim reads "Conditional" only when every need of a must-verify kind (its reasoning,
-results, measurements, calculations, code, data flow) is verified: its assumptions are
-background conditions alone. Holds for every scenario, valid or not. -/
+results, measurements, calculations, code, data flow), and every reuse of such a fact, is verified:
+its assumptions are background conditions alone. Holds for every scenario, valid or not. -/
 def ConditionalNeedsVerified : Prop :=
   ∀ (s : Scenario) (c : Claim), s.final c = .conditional →
     ∀ n ∈ c.needsAll, s.mustVerify n = true → (s.eff n).verified = true

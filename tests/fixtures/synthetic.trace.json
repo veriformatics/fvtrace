@@ -3,7 +3,7 @@
   "analysis": {
     "id": "synthetic",
     "title": "Synthetic study",
-    "summary": "A small study exercising every trace feature."
+    "summary": "A small study for the tests: an exclusion, a waiver, a prerequisite and a prospective subject."
   },
   "subjects": [
     {

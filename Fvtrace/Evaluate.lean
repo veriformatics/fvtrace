@@ -67,8 +67,7 @@ def bindingJson (b : Receipt.Binding) : Value :=
 def noticeJson (id : String) (x : ReplayFailure) : Value :=
   .obj [("id", .str id), ("date", .str x.date), ("reason", .str x.reason)]
 
-/-- The recorded trace's replay notices (`kernel.md` V-env `notices`), absent when none: a
-notice-free envelope keeps its v1 bytes. -/
+/-- The recorded trace's replay notices (`kernel.md` V-env `notices`), absent when none. -/
 def noticesJson (t : Trace) : List (String × Value) :=
   match t.notices with
   | [] => []
