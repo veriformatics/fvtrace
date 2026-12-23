@@ -1,5 +1,7 @@
 // Lean FFI shim over HACL*'s verified SHA-256 (c/hacl). The shim only moves bytes between Lean
-// objects and HACL*; file I/O stays in Lean, so paths follow Lean's portable file API.
+// objects and HACL*; file I/O stays in Lean, so paths follow Lean's portable file API. An `IO`
+// function takes no world argument (Lean 4.37's generated C passes none); gate stage `c-abi` holds
+// each definition to the declaration that generated C calls it by.
 #include <lean/lean.h>
 #include <string.h>
 
@@ -24,8 +26,7 @@ static lean_external_class *sha256_get_class(void) {
 }
 
 // Fvtrace.Digest.Sha256.new : IO Sha256
-LEAN_EXPORT lean_obj_res fvtrace_sha256_new(lean_obj_arg world) {
-  (void)world;
+LEAN_EXPORT lean_obj_res fvtrace_sha256_new(void) {
   Hacl_Hash_SHA2_state_t_256 *state = Hacl_Hash_SHA2_malloc_256();
   if (state == NULL) {
     return lean_io_result_mk_error(lean_mk_io_user_error(lean_mk_string("sha256: out of memory")));
@@ -34,9 +35,7 @@ LEAN_EXPORT lean_obj_res fvtrace_sha256_new(lean_obj_arg world) {
 }
 
 // Fvtrace.Digest.Sha256.update : @& Sha256 → @& ByteArray → IO Unit
-LEAN_EXPORT lean_obj_res fvtrace_sha256_update(b_lean_obj_arg st, b_lean_obj_arg bytes,
-                                               lean_obj_arg world) {
-  (void)world;
+LEAN_EXPORT lean_obj_res fvtrace_sha256_update(b_lean_obj_arg st, b_lean_obj_arg bytes) {
   Hacl_Hash_SHA2_state_t_256 *state = (Hacl_Hash_SHA2_state_t_256 *)lean_get_external_data(st);
   size_t size = lean_sarray_size(bytes);
   uint8_t *data = lean_sarray_cptr(bytes);
@@ -54,8 +53,7 @@ LEAN_EXPORT lean_obj_res fvtrace_sha256_update(b_lean_obj_arg st, b_lean_obj_arg
 }
 
 // Fvtrace.Digest.Sha256.finish : @& Sha256 → IO ByteArray
-LEAN_EXPORT lean_obj_res fvtrace_sha256_finish(b_lean_obj_arg st, lean_obj_arg world) {
-  (void)world;
+LEAN_EXPORT lean_obj_res fvtrace_sha256_finish(b_lean_obj_arg st) {
   Hacl_Hash_SHA2_state_t_256 *state = (Hacl_Hash_SHA2_state_t_256 *)lean_get_external_data(st);
   lean_object *out = lean_alloc_sarray(1, 32, 32);
   Hacl_Hash_SHA2_digest_256(state, lean_sarray_cptr(out));

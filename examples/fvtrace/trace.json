@@ -433,7 +433,7 @@
           },
           {
             "path": "c/fvtrace_digest.c",
-            "sha256": "13b4478fe1299559f756eac9e8b14b0e48e69bb7b8ab29f52805a5aa4c034bfa",
+            "sha256": "517613d8d3233308e99cad14846bcde287f904dcec08f80e4c7f3d887d947882",
             "role": "FFI shim"
           }
         ],

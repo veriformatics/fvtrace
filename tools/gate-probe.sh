@@ -990,6 +990,14 @@ probe_c_headers() {
     allow c-header-cached test "$(wc -l <"$log")" -eq "$count"
 }
 
+# A shim definition with a parameter that Lean's generated C passes no argument for.
+probe_c_abi() {
+    keep c/fvtrace_digest.c
+    sed -i 's/^LEAN_EXPORT lean_obj_res fvtrace_sha256_new(void)/LEAN_EXPORT lean_obj_res fvtrace_sha256_new(lean_obj_arg world)/' \
+        c/fvtrace_digest.c
+    expect c-abi 'conflicting types for .fvtrace_sha256_new' c_abi
+}
+
 # The fast gate skips the engine stage while `engine_key` holds: a changed engine input must change
 # the key, an untouched tree must keep it.
 probe_fast_engine() {
@@ -1121,7 +1129,7 @@ probe_dispatch() {
 
 probes=("$@")
 [[ ${#probes[@]} -gt 0 ]] ||
-    probes=(lean_style fanout meta trust trust_implemented_by capability replay_policy trust_cache audit vendor cli lean_pure palette assets engine examples wasm scale compare release locks dispatch mutate install release_guard release_tmpdir c_headers load ledger fast_engine fast_tools together empty_inputs layout renovate provision install_dir fetch_retry fetch_zip lean_version skill_frontmatter leftovers filler ci_gate meta_lint fuzz)
+    probes=(lean_style fanout meta trust trust_implemented_by capability replay_policy trust_cache audit vendor cli lean_pure palette assets engine examples wasm scale compare release locks dispatch mutate install release_guard release_tmpdir c_headers c_abi load ledger fast_engine fast_tools together empty_inputs layout renovate provision install_dir fetch_retry fetch_zip lean_version skill_frontmatter leftovers filler ci_gate meta_lint fuzz)
 for p in "${probes[@]}"; do
     if ! declare -F "probe_$p" >/dev/null; then
         printf 'unknown probe: %s\n' "$p" >&2

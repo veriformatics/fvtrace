@@ -19,6 +19,7 @@ together_start $TOGETHER secrets shell
 stage lean-build lean_build
 stage lean-test lean_test
 stage lean-pure lean_pure
+stage c-abi c_abi
 stage cli cli
 stage examples examples
 stage fuzz fuzz
@@ -38,7 +39,7 @@ if [[ " $* " == *" --e2e "* ]]; then stage e2e e2e; fi
 together_finish
 
 # The skipped stages = the registry's (tools/gate.sh STAGES) minus the ones this run took.
-ran=" tools $TOGETHER secrets shell lean-build lean-test lean-pure cli examples fuzz "
+ran=" tools $TOGETHER secrets shell lean-build lean-test lean-pure c-abi cli examples fuzz "
 [[ -n ${skip_engine:-} ]] || ran+="engine "
 [[ " $* " != *" --e2e "* ]] || ran+="e2e "
 skipped=""

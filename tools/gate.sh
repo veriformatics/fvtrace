@@ -74,6 +74,7 @@ lean-style  checks
 lean-build  lean e2e
 lean-test   lean
 lean-pure   lean
+c-abi       lean
 cli         lean
 examples    lean
 engine      lean
@@ -177,6 +178,28 @@ lean_test() { lean_pinned && lake test; }
 
 # The FFI-free suites interpreted, as the mutation tool runs them (an FFI call there aborts it).
 lean_pure() { lean_pinned && lake env lean --run TestPure.lean; }
+
+# Each C function that two sources name (the digest shim, the page engine bridge, the fuzz driver |
+# Lean's generated C) has one type in both: each pair compiles as one translation unit, since a
+# linker compares names alone, so a changed calling convention (Lean dropped the `IO` world
+# argument) would otherwise run as undefined behavior.
+c_abi() {
+    local rc=0 first second define found ir=.lake/build/ir inc
+    lean_pinned || return 1
+    inc=(-I"$(lean --print-prefix)/include" -Ic/hacl -Ic/hacl/include -DKRML_VERIFIED_UINT128)
+    while read -r first second define; do
+        found="$(cc -fsyntax-only -w "${inc[@]}" "-D$define" -include "$first" "$second" 2>&1)" || {
+            printf 'c-abi: %s disagrees with %s\n%s\n' "$first" "$second" "$found" >&2
+            rc=1
+        }
+    done <<EOF
+c/fvtrace_digest.c $ir/Fvtrace/Digest.c FVTRACE_ABI
+c/page_engine.c $ir/Fvtrace/Snapshot.c FVTRACE_ABI
+tools/fuzz/driver.c $ir/FvtraceFuzz.c FVTRACE_FUZZ_TARGET=digest
+c/page_engine.c tools/fuzz/driver.c FVTRACE_FUZZ_PAGE
+EOF
+    return $rc
+}
 
 cli() { bash tests/cli/smoke.sh; }
 
