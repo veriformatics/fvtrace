@@ -357,6 +357,8 @@ Json incompetent = 20 compile-time refusals, each elaborated alone: index proofs
 
 # Units → tier → contract → evidence (MAINTAIN — code review, second)
 
+Ledger + check set = `.agent/archive/review-maintain-code-review-2.md`; reviewer deliverables = `.agent/archive/review-code-2/`; request + closing rows = `.agent/archive/maintain-code-review-2.md`.
+
 | unit | tier | contract | evidence |
 |---|---|---|---|
 | probe `trust-ctoridx-pair` (6099db8), its witness | kernel (gate tool) | `.claude/rules/lean.md` escape hatches | `bash tools/gate-probe.sh trust_implemented_by` at 3a01d43: `probe trust-ctoridx-pair: fired (rc=1)` = the audit named `reaches implemented_by Fvtrace.PlantedTag.ctorIdx` on a hand-written `ctorIdx` pair over a real inductive |
