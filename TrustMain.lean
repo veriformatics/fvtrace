@@ -9,10 +9,12 @@ Usage: `lake exe fvtrace-trust [--proofs FILE | --statement CLAIM...]`.
 - Claim = a `Prop`-valued definition in a module named `Fvtrace.Spec` or `Fvtrace.Spec.*`;
   proof = a theorem whose type is exactly that claim constant, declared outside the spec modules
   (so the spec text stays free of proof scripts).
-- FAIL on: a claim with no proof; a proof using an axiom beyond `propext`, `Classical.choice`,
-  `Quot.sound`; an escape hatch (`implemented_by`, `extern`, `unsafe`, `partial`, `opaque`) in a
-  proof's closure outside Lean core; a claim whose statement never reaches shipped code (a
-  non-spec `Fvtrace.*` constant), since such a claim certifies nothing about the binary.
+- FAIL on: a claim with no proof; an escape hatch (`implemented_by`, `extern`, `unsafe`,
+  `partial`, `opaque`) in a proof's closure outside Lean core; a claim whose statement never reaches
+  shipped code (a non-spec `Fvtrace.*` constant), since such a claim certifies nothing about the
+  binary; a project declaration, claimed or not, that rests on an axiom beyond `propext`,
+  `Classical.choice`, `Quot.sound`; a theorem in a spec module; a `Fvtrace` source file that
+  `import Fvtrace` does not reach (nothing would audit it).
 - Lean core = modules whose `.olean` lies under the Lean sysroot, decided by file origin rather
   than module name, so a project-local module named `Lean.X` is still audited.
 - Capabilities: each shipped module's direct OS access (programs, file reads + writes, network,
@@ -86,6 +88,12 @@ where
     let e := body e
     e.isAppOfArity `getObjTagNat 2 && e.appArg! == .bvar 0
 
+/-- Every constant that the meaning of `root` rests on, walked through project code alone (Lean core
+is trusted, so its constants end the walk). -/
+def meaning (env : Environment) (core : Std.HashSet Name) (root : Name) : Array Name :=
+  closure #[root] fun n =>
+    if core.contains (modOf env n) then none else (env.find? n).map meaningDeps
+
 def escapeHatches (env : Environment) (c : Name) (ci : ConstantInfo) : Array String := Id.run do
   let mut fs := #[]
   if let some impl := Compiler.implementedByAttr.getParam? env c then
@@ -112,14 +120,17 @@ def audit (core : Std.HashSet Name) : CoreM (Array (Name × Array Name) × Array
   let env ← getEnv
   let isCore := fun c => core.contains (modOf env c)
   let mut claims : Array Name := #[]
+  let mut findings := #[]
   for (n, ci) in env.constants.toList do
-    -- A claim is a definition: generated equation lemmas (`eq_1`, `eq_def`) are theorems, so
-    -- the declaration kind alone separates them; a name filter would hide a user `def eq_1`.
-    if isSpecModule (modOf env n) && !n.isInternal then
-      if let .defnInfo d := ci then
-        -- Reducibility hints on a type alias cannot hide a Prop-valued definition.
-        let type ← (Meta.withTransparency .all (Meta.whnf d.type)).run'
-        if type == .sort .zero then claims := claims.push n
+    unless isSpecModule (modOf env n) do continue
+    -- A claim is any constant of type `Prop`: a filter on names or kinds would hide a private or
+    -- `_`-named definition, a `def eq_1` or a `structure … : Prop` from the proof audit.
+    -- Reducibility hints on a type alias cannot hide one either.
+    let type ← (Meta.withTransparency .all (Meta.whnf ci.type)).run'
+    if type == .sort .zero then claims := claims.push n
+    -- Source ranges separate a written theorem from the ones Lean generates (equation lemmas).
+    if ci.isTheorem && (← findDeclarationRangesCore? n).isSome then
+      findings := findings.push { claim := n, issue := "a theorem in a spec module" }
   claims := claims.qsort Name.lt
   let mut proofsOf : Std.HashMap Name (Array Name) := {}
   for (n, ci) in env.constants.toList do
@@ -128,29 +139,49 @@ def audit (core : Std.HashSet Name) : CoreM (Array (Name × Array Name) × Array
         if !isSpecModule (modOf env n) then
           proofsOf := proofsOf.insert c ((proofsOf.getD c #[]).push n)
   let mut out := #[]
-  let mut findings := #[]
   for c in claims do
     let prfs := (proofsOf.getD c #[]).qsort Name.lt
     out := out.push (c, prfs)
     if prfs.isEmpty then findings := findings.push { claim := c, issue := "no proof" }
-    let stmt := closure #[c] fun n => match env.find? n with
-      | some ci => if isCore n then none else some (meaningDeps ci)
-      | none => none
-    unless stmt.any (fun n => isFvtraceModule (modOf env n) && !isSpecModule (modOf env n)) do
+    unless (meaning env core c).any fun n =>
+        isFvtraceModule (modOf env n) && !isSpecModule (modOf env n) do
       findings := findings.push { claim := c, issue := "statement reaches no shipped code" }
     for p in prfs do
-      for ax in ← collectAxioms p do
-        unless standardAxioms.contains ax do
-          findings := findings.push { claim := c, issue := s!"{p} uses axiom {ax}" }
-      let full := closure #[p] fun n => match env.find? n with
-        | some ci => if isCore n then none else some (meaningDeps ci)
-        | none => none
-      for n in full do
+      for n in meaning env core p do
         if let some ci := env.find? n then
           unless isCore n do
             for f in escapeHatches env n ci do
               findings := findings.push { claim := c, issue := s!"{p} reaches {f} {n}" }
   return (out, findings)
+
+/-- Axioms beyond the standard three under any project declaration, claimed or not (`native_decide`
+adds one per use). One walk through every body, core's included: the axiom lists that Lean records
+in `.olean` files are not trusted. -/
+def axiomFindings (env : Environment) (core : Std.HashSet Name) : Array Finding := Id.run do
+  let deps := fun (n : Name) => (env.find? n).map fun ci =>
+    let body := ((ci.value? (allowOpaque := true)).map (·.getUsedConstants)).getD #[]
+    let ctors := match ci with | .inductInfo i => i.ctors.toArray | _ => #[]
+    ci.type.getUsedConstants ++ body ++ ctors
+  let own := (env.constants.toList.map (·.1)).toArray.filter fun n => !core.contains (modOf env n)
+  let mut out := #[]
+  for ax in closure own deps do
+    let some (.axiomInfo _) := env.find? ax | continue
+    if standardAxioms.contains ax then continue
+    let users := (own.filter fun n => n != ax && ((deps n).getD #[]).contains ax).qsort Name.lt
+    let named := ", ".intercalate ((users.toList.take 3).map toString)
+    out := out.push { claim := ax, issue :=
+      s!"an axiom beyond {standardAxioms}, used by {if users.isEmpty then "Lean core" else named}" }
+  return out
+
+/-- Source files of the library that `import Fvtrace` does not load. -/
+def unimportedFindings (env : Environment) : IO (Array Finding) := do
+  let mut out := #[]
+  for f in ← System.FilePath.walkDir "Fvtrace" do
+    unless f.extension == some "lean" do continue
+    let m := (f.withExtension "").components.foldl .str .anonymous
+    unless env.header.moduleNames.contains m do
+      out := out.push { claim := m, issue := "import Fvtrace does not reach it" }
+  return out
 
 /-! ## Capabilities: which shipped module may touch the operating system, and how
 
@@ -229,11 +260,8 @@ reaches, sorted by name, with its type + its value when it is a definition. The 
 print the same bytes; a changed definition the statement reads changes them. -/
 def statement (env : Environment) (core : Std.HashSet Name) (c : Name) : Except String String := do
   unless env.contains c do throw s!"no constant {c}"
-  let isCore := fun n => core.contains (modOf env n)
-  let reached := closure #[c] fun n => match env.find? n with
-    | some ci => if isCore n then none else some (meaningDeps ci)
-    | none => none
-  let lines := ((reached.filter (!isCore ·)).qsort Name.lt).toList.filterMap fun n =>
+  let reached := (meaning env core c).filter fun n => !core.contains (modOf env n)
+  let lines := (reached.qsort Name.lt).toList.filterMap fun n =>
     (env.find? n).map fun ci =>
       let value := match ci with | .defnInfo d => s!"\n  := {d.value}" | _ => ""
       s!"{n} : {ci.type}{value}"
@@ -245,7 +273,8 @@ def main (args : List String) : IO UInt32 := do
   let core ← coreModules env
   let ctx : Core.Context := { fileName := "<fvtrace-trust>", fileMap := default }
   let ((claims, findings), _) ← (audit core).toIO ctx { env }
-  let findings := findings ++ capabilityFindings env
+  let findings := findings ++ axiomFindings env core ++ capabilityFindings env ++
+    (← unimportedFindings env)
   match args with
   | ["--proofs", file] =>
     IO.FS.writeFile file (String.join (claims.toList.flatMap fun (_, prfs) =>

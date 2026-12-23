@@ -197,7 +197,7 @@ probe_trust() {
         >>Fvtrace/Spec.lean
     printf 'namespace Fvtrace.Proofs\naxiom planted : False\ntheorem plantedAxiom : Spec.PlantedAxiom := planted.elim\nend Fvtrace.Proofs\n' \
         >>Fvtrace/Proofs.lean
-    expect trust-axiom 'uses axiom Fvtrace.Proofs.planted' trust_build
+    expect trust-axiom 'Fvtrace.Proofs.planted: an axiom beyond .*used by Fvtrace.Proofs.plantedAxiom$' trust_build
 
     keep Fvtrace/Version.lean
     keep Fvtrace/Spec.lean
@@ -237,7 +237,57 @@ PLANT
         >>Fvtrace/Proofs.lean
     expect trust-vacuous 'PlantedVacuous: statement reaches no shipped code' trust_build
 
+    # A claim under any spelling of its name, private ones too.
+    local claim
+    for claim in 'private def PlantedHidden' 'def _PlantedHidden' 'structure PlantedHidden'; do
+        keep Fvtrace/Spec.lean
+        if [[ $claim == structure* ]]; then
+            printf 'namespace Fvtrace.Spec\n%s : Prop where\n  v : Fvtrace.version = "planted"\nend Fvtrace.Spec\n' "$claim"
+        else
+            printf 'namespace Fvtrace.Spec\n%s : Prop := Fvtrace.version = "planted"\nend Fvtrace.Spec\n' "$claim"
+        fi >>Fvtrace/Spec.lean
+        expect "trust-claim-${claim%% *}${claim//[^_]/}" 'PlantedHidden: no proof' trust_build
+    done
+
+    keep Fvtrace/Spec.lean
+    printf 'namespace Fvtrace.Spec\n@[simp] theorem planted (n : Nat) : n + 0 = n := rfl\nend Fvtrace.Spec\n' \
+        >>Fvtrace/Spec.lean
+    expect trust-spec-theorem 'Fvtrace.Spec.planted: a theorem in a spec module' trust_build
+
+    # A proof that no claim rests on keeps to the standard axioms too.
+    keep Fvtrace/Proofs.lean
+    printf 'namespace Fvtrace.Proofs\ntheorem plantedNative : Fvtrace.version.length > 0 := by native_decide\nend Fvtrace.Proofs\n' \
+        >>Fvtrace/Proofs.lean
+    expect trust-native-decide 'an axiom beyond .*used by Fvtrace.Proofs.plantedNative$' trust_build
+
+    keep Fvtrace/Spec/Planted.lean
+    printf 'namespace Fvtrace.Spec\ndef PlantedApart : Prop := 1 = 2\nend Fvtrace.Spec\n' >Fvtrace/Spec/Planted.lean
+    expect trust-unimported 'Fvtrace.Spec.Planted: import Fvtrace does not reach it' trust_build
+
+    # The stage's own script, over a claim that no build has seen.
+    lake build Fvtrace >/dev/null 2>&1
+    keep Fvtrace/Spec.lean
+    printf 'namespace Fvtrace.Spec\ndef PlantedUnbuilt : Prop := Fvtrace.version = "planted"\nend Fvtrace.Spec\n' \
+        >>Fvtrace/Spec.lean
+    expect trust-unbuilt 'PlantedUnbuilt: no proof' bash tools/trust.sh
+
     lake build Fvtrace «fvtrace-trust» >/dev/null 2>&1
+}
+
+# The self-trace's statement replays (`statements`): a proved statement that no fact replays.
+probe_trust_replays() {
+    local t=examples/fvtrace/trace.json
+    keep "$t"
+    jq 'del(.facts[].evidence.replay)' "$t" >"$backup/trace" && cp "$backup/trace" "$t"
+    expect trust-replay-absent 'replays no statement of .*Fvtrace.Spec.PlanSound' statements
+    keep "$t"
+    jq '(.facts[] | select(.id == "P3").evidence.replay) = (.facts[] | select(.id == "P4").evidence.replay)' \
+        "$t" >"$backup/trace" && cp "$backup/trace" "$t"
+    expect trust-replay-other 'replays no statement of Fvtrace.Spec.RecordedCanIsVerified$' statements
+    keep "$t"
+    jq 'del(.facts[] | select(.id == "P3").evidence.replay.output)' "$t" >"$backup/trace" &&
+        cp "$backup/trace" "$t"
+    expect trust-replay-unpinned 'replays no statement of Fvtrace.Spec.RecordedCanIsVerified$' statements
 }
 
 probe_capability() {
@@ -262,15 +312,23 @@ probe_capability() {
 }
 
 probe_replay_policy() {
-    local log="$backup/check.log" accepts
-    accepts=$'Lean paranoid kernel accepts the solution\nlean4lean kernel accepts the solution\nnanoda kernel accepts the solution\nLean default kernel accepts the solution'
-    printf '%s\n' "${accepts/lean4lean kernel accepts the solution/lean4lean kernel rejected the solution}" >"$log"
+    local log="$backup/check.log" accepts kernel
+    accepts="$(for kernel in 'Lean paranoid' lean4lean nanoda con-leche con-ron 'Lean default'; do
+        printf '%s kernel accepts the solution\n' "$kernel"
+    done)"
+    printf '%s\n' "$accepts" >"$log"
+    allow replay-accepted replay_policy "$log" 0
+    printf '%s\n' "${accepts/lean4lean kernel accepts/lean4lean kernel rejected}" >"$log"
     expect replay-required-kernel 'lean4lean kernel did not accept' replay_policy "$log" 1
-    printf '%s\ncon-leche kernel rejected the solution\n' "$accepts" >"$log"
+    printf '%s\n' "${accepts/con-leche kernel accepts/con-leche kernel rejected}" >"$log"
     expect replay-optional-kernel-rejects 'con-leche rejected the export' replay_policy "$log" 1
-    printf '%s\ncon-ron: declined: unsupported Nat.div/mod environment\ncon-ron kernel rejected the solution\n' \
-        "$accepts" >"$log"
+    printf '%s\n' "${accepts/con-ron kernel accepts/con-ron: declined: unsupported Nat.div/mod environment
+con-ron kernel rejected}" >"$log"
     allow replay-optional-kernel-declines replay_policy "$log" 1
+    # A kill after the decline, before or after the last kernel's verdict.
+    expect replay-killed 'lake check failed \(rc=137\)' replay_policy "$log" 137
+    sed -i '/^con-leche/d' "$log"
+    expect replay-optional-kernel-silent 'con-leche gave no verdict' replay_policy "$log" 1
 }
 
 # A passing record covers export + receipt consumer bytes; a missing consumer cannot key a pass.
@@ -653,6 +711,12 @@ probe_meta_lint() {
     keep Tests/Planted.lean
     printf 'import Tests.Harness\nnamespace Tests.Planted\ndef tests : TestM Unit := check "planted" false\nend Tests.Planted\n' >Tests/Planted.lean
     expect meta-lint-suite 'Tests/Planted.lean: no suite of Tests.lean runs tests' spec
+    keep lakefile.lean
+    sed -i '/^  needs := #\[skillFiles\]$/d' lakefile.lean
+    expect meta-lint-embed "FvtraceSkill.lean: embeds skill/fvtrace/SKILL.md, which no input in FvtraceSkill's needs traces" spec
+    keep .claude/rules/examples.md
+    sed -i '/^  - "Tests\/Receipt.lean"$/d' .claude/rules/examples.md
+    expect meta-lint-pins 'examples.md: no paths: glob matches Tests/Receipt.lean' spec
     keep prototype/planted.txt
     mkdir -p prototype && printf 'planted\n' >prototype/planted.txt
     # The index by git's own path: in a linked worktree `.git` is a file.
@@ -770,6 +834,10 @@ probe_examples() {
     keep Fvtrace/Proofs/Plan.lean
     printf '\n-- planted\n' >>Fvtrace/Proofs/Plan.lean
     expect examples-stale-receipt 'receipt P6: stale \(changed Fvtrace/Proofs/Plan.lean' examples
+    # T2 is tested, not verified: `check` reads no receipt of it.
+    keep Tests/Receipt.lean
+    printf '\n-- planted\n' >>Tests/Receipt.lean
+    expect examples-stale-tested 'examples/fvtrace/trace.json pins another version of a file' examples
     keep README.md
     sed -i 's/to itself\. Seven of its claims read/to itself. Eight of its claims read/' README.md
     expect examples-readme-count 'README says Eight claims read Fully supported; the self-trace has 7' examples
@@ -1160,17 +1228,19 @@ probe_empty_inputs() {
 # lean.md layout: a Spec file importing Proofs or holding a theorem + a shipped module importing
 # Lean each fail lean-style.
 probe_layout() {
+    # Two spaces after `import`: any spelling that Lean reads counts.
     keep Fvtrace/Spec/Fast.lean
-    printf 'import Fvtrace.Proofs.Answers\n' | cat - Fvtrace/Spec/Fast.lean >"$backup/spec" &&
+    printf 'import  Fvtrace.Proofs.Answers\n' | cat - Fvtrace/Spec/Fast.lean >"$backup/spec" &&
         cp "$backup/spec" Fvtrace/Spec/Fast.lean
-    expect layout-spec-imports-proofs 'Spec imports Proofs' bash tools/lean-style.sh
-    keep Fvtrace/Spec/Fast.lean
-    printf '\ntheorem planted : True := trivial\n' >>Fvtrace/Spec/Fast.lean
-    expect layout-spec-theorem 'Spec holds a theorem' bash tools/lean-style.sh
+    expect layout-spec-imports-proofs '^Fvtrace/Spec/Fast.lean: imports the proofs' lean_style
     keep Fvtrace/Render.lean
-    printf 'import Lean\n' | cat - Fvtrace/Render.lean >"$backup/render" &&
+    printf 'import  Lean.Data.Json\n' | cat - Fvtrace/Render.lean >"$backup/render" &&
         cp "$backup/render" Fvtrace/Render.lean
-    expect layout-shipped-lean 'shipped module imports Lean' bash tools/lean-style.sh
+    expect layout-shipped-lean '^Fvtrace/Render.lean: shipped module imports Lean.Data.Json$' lean_style
+    keep Fvtrace/Render.lean
+    printf 'import "Lean"\n' | cat - Fvtrace/Render.lean >"$backup/render" &&
+        cp "$backup/render" Fvtrace/Render.lean
+    expect layout-unread '^Fvtrace/Render.lean: Lean cannot read its imports$' lean_style
 }
 
 probe_mutate() { allow mutation-scanner node --test tools/probes/mutate.test.mjs; }
@@ -1225,7 +1295,7 @@ probe_dispatch() {
 
 probes=("$@")
 [[ ${#probes[@]} -gt 0 ]] ||
-    probes=(lean_style fanout meta trust trust_implemented_by capability replay_policy trust_cache audit vendor cli lean_pure palette assets engine examples wasm scale compare release locks dispatch mutate install release_tmpdir c_headers c_abi load ledger fast_engine fast_tools together empty_inputs layout renovate provision install_dir fetch_retry fetch_zip lean_version skill_frontmatter leftovers filler ci_gate meta_lint fuzz)
+    probes=(lean_style fanout meta trust trust_implemented_by capability trust_replays replay_policy trust_cache audit vendor cli lean_pure palette assets engine examples wasm scale compare release locks dispatch mutate install release_tmpdir c_headers c_abi load ledger fast_engine fast_tools together empty_inputs layout renovate provision install_dir fetch_retry fetch_zip lean_version skill_frontmatter leftovers filler ci_gate meta_lint fuzz)
 ended=0
 for p in "${probes[@]}"; do
     if ! declare -F "probe_$p" >/dev/null; then

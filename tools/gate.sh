@@ -223,8 +223,6 @@ EOF
 
 cli() { bash tests/cli/smoke.sh; }
 
-# fvTrace's own trace + the synthetic study: valid, every warning waived, every receipt current.
-# A changed file that the self-trace pins (a proof, a spec) stales its receipt until re-pinned.
 # README's self-trace paragraph states its verdict counts in words (examples.md); the engine's
 # counts decide them, and the paragraph covers every claim.
 readme_verdicts() {
@@ -251,15 +249,27 @@ readme_verdicts() {
     return $rc
 }
 
+# fvTrace's own trace + the synthetic study: valid, every warning waived, every pin current. A changed
+# file that the self-trace names (a proof, a spec, a test) fails until it is re-pinned.
 examples() {
-    local rc=0 home counts bin="$root/.lake/build/bin/fvtrace"
+    local rc=0 home counts project trace bin="$root/.lake/build/bin/fvtrace"
     home="$(mktemp -d)"
-    FVTRACE_HOME="$home" "$bin" check --strict --trace examples/fvtrace/trace.json --project . ||
-        rc=1
+    while read -r project trace; do
+        FVTRACE_HOME="$home" "$bin" check --strict --trace "$trace" --project "$project" || rc=1
+        # `check` reads the receipts of verified facts alone; a re-pinned copy equals the trace only
+        # while every pin is current, a tested fact's too.
+        cp -- "$trace" "$home/pinned.json"
+        if ! { FVTRACE_HOME="$home" "$bin" pin --trace "$home/pinned.json" --project "$project" >/dev/null &&
+            diff -u -- "$trace" "$home/pinned.json" >&2; }; then
+            printf 'examples: %s pins another version of a file that it names (examples.md: re-pin)\n' "$trace" >&2
+            rc=1
+        fi
+    done <<'EOF'
+. examples/fvtrace/trace.json
+examples/synthetic/project examples/synthetic/trace.json
+EOF
     counts="$(FVTRACE_HOME="$home" "$bin" claims --json --trace examples/fvtrace/trace.json --project . |
         jq -c .counts)" && readme_verdicts "$counts" || rc=1
-    (cd examples/synthetic/project &&
-        FVTRACE_HOME="$home" "$bin" check --strict --trace ../trace.json) || rc=1
     rm -rf "$home"
     return $rc
 }

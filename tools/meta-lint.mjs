@@ -3,11 +3,12 @@
 // every path `.agent/spec.md` Artifacts + the rules name exists; each `.agent/deferred.md` entry
 // carries its acceptance check; `units.md` keeps its audit sections + a filled row per unit; rules +
 // state files stay off three signs that cost several tokens; each retired prototype's tag exists and
-// no prototype tree stays tracked; each Lean test suite is reached from Tests.lean. rc 1 + one line
-// per problem. Run by gate stage `spec`.
+// no prototype tree stays tracked; each Lean test suite is reached from Tests.lean; each file that Lean
+// code embeds is traced by its library; `examples.md` loads with every file that the self-trace pins.
+// rc 1 + one line per problem. Run by gate stage `spec`.
 import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
-import { matchesGlob } from "node:path";
+import { matchesGlob, posix } from "node:path";
 
 const git = (/** @type {string[]} */ args) =>
   execFileSync("git", args, { encoding: "utf8" }).split("\n").filter(Boolean);
@@ -20,8 +21,9 @@ const read = (/** @type {string} */ file) =>
   readFileSync(file, "utf8")
     .replace(/^\uFEFF/, "")
     .replaceAll("\r\n", "\n");
-const tracked = (/** @type {string} */ glob) =>
-  files.some((f) => f === glob || matchesGlob(f, glob.endsWith("/") ? `${glob}**` : glob));
+const matches = (/** @type {string} */ f, /** @type {string} */ glob) =>
+  f === glob || matchesGlob(f, glob.endsWith("/") ? `${glob}**` : glob);
+const tracked = (/** @type {string} */ glob) => files.some((f) => matches(f, glob));
 /** @type {string[]} */
 const problems = [];
 
@@ -32,6 +34,8 @@ const rules = readdirSync(".claude/rules")
 
 // Rules: CC reads `paths:` alone; a richer YAML would need a parser the toolchain lacks, so any
 // other shape fails here. Globs are quoted (a leading `*` or `{` would start a YAML alias or map).
+/** @type {Map<string, string[]>} */
+const globs = new Map();
 for (const file of rules) {
   const lines = read(file).split("\n");
   if (lines[0] !== "---") continue;
@@ -46,8 +50,20 @@ for (const file of rules) {
     const m = /^ {2}- "([^"\\]+)"$/.exec(line);
     if (!m?.[1]) problems.push(`${file}:${i + 3}: not a quoted glob: ${line}`);
     else if (!tracked(m[1])) problems.push(`${file}:${i + 3}: "${m[1]}" matches no tracked file`);
+    else globs.set(file, [...(globs.get(file) ?? []), m[1]]);
   }
 }
+
+// Whoever edits a file that the self-trace pins needs its re-pin law (examples.md).
+const examples = ".claude/rules/examples.md";
+const pinned = execFileSync(
+  "jq",
+  ["-r", "[.facts[].evidence.artifacts[]?.path] | unique[]", "examples/fvtrace/trace.json"],
+  { encoding: "utf8" },
+);
+for (const path of pinned.split("\n").filter(Boolean))
+  if (!globs.get(examples)?.some((glob) => matches(path, glob)))
+    problems.push(`${examples}: no paths: glob matches ${path}, which the self-trace pins`);
 
 /** A Markdown file's `## ` sections by name, fences read as spec-lint reads them (a `## ` line
  * inside a fence would otherwise end its section, leaving the rest unchecked): 3 or more
@@ -176,6 +192,43 @@ for (const name of readdirSync("Tests")
   for (const s of suites.keys())
     if (!reached.has(s)) problems.push(`Tests/${name}: no suite of Tests.lean runs ${s}`);
 }
+
+// Embedded files: Lake traces no `include_str` read, so a library whose `needs` leaves one out keeps
+// the stale copy on the next edit. Each literal path lies under an input or a build product that the
+// `needs` of its module's library names; an input narrowed by a filter counts as none.
+const uncommented = (/** @type {string} */ text) =>
+  text.replaceAll(/\/-[\s\S]*?-\//g, "").replaceAll(/--.*$/gm, "");
+const lake = uncommented(read("lakefile.lean")).split(/^(?=\S)/m);
+/** @type {Map<string, (path: string) => boolean>} */
+const inputs = new Map();
+for (const block of lake) {
+  const [, kind, name = ""] = /^(input_file|input_dir|target) (\w+)/.exec(block) ?? [];
+  const path = /^\s+path := "([^"]+)"$/m.exec(block)?.[1] ?? "";
+  const built = new Set(
+    [...block.matchAll(/pkg\.buildDir((?: \/ "[^"]+")+)/g)].map(
+      ([, parts = ""]) => `.lake/build${parts.replaceAll(/ |"/g, "")}`,
+    ),
+  );
+  if (kind === "target") inputs.set(name, (p) => built.has(p));
+  else if (kind && path && !block.includes("filter :="))
+    inputs.set(name, (p) => p === path || (kind === "input_dir" && p.startsWith(`${path}/`)));
+}
+const needs = new Map(
+  lake.flatMap((block) => {
+    const lib = /^lean_lib (\w+)/.exec(block)?.[1];
+    const list = /^\s+needs := #\[([^\]]*)\]/m.exec(block)?.[1] ?? "";
+    return lib ? [[lib, list.split(",").map((n) => n.trim())]] : [];
+  }),
+);
+for (const file of files.filter((f) => f.endsWith(".lean") && f !== "lakefile.lean"))
+  for (const [, literal] of uncommented(read(file)).matchAll(/\binclude_\w+\s+(?:"([^"]+)")?/g)) {
+    const path = posix.join(posix.dirname(file), literal ?? "?");
+    const lib = file.replace(/\.lean$/, "").split("/")[0] ?? "";
+    if (!needs.get(lib)?.some((n) => inputs.get(n)?.(path)))
+      problems.push(
+        `${file}: embeds ${path}, which no input in ${lib}'s needs traces (lakefile.lean)`,
+      );
+  }
 
 for (const p of problems) console.error(`meta-lint: ${p}`);
 process.exit(problems.length ? 1 : 0);

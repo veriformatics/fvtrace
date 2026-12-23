@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Layout rules for tracked Lean sources (the Lean toolchain ships no formatter): no tabs, no
-# trailing whitespace, lines ≤ 100 characters, final newline. Prints `file:line: rule` per finding.
+# trailing whitespace, lines ≤ 100 characters, final newline; + which module may import what (lean.md
+# Layout; the other half, no theorem in a Spec module, = the trust audit). Prints `file:line: rule` |
+# `file: rule` per finding.
 set -uo pipefail
 
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -9,8 +11,19 @@ cd -- "$root" || exit 1
 mapfile -d '' -t files < <(git ls-files -z -co --exclude-standard -- '*.lean')
 # An empty selection (a moved tree, a broken pattern) would read as clean.
 [[ ${#files[@]} -gt 0 ]] || { printf 'lean-style: no Lean file selected\n' >&2; exit 1; }
+# shellcheck source=tools/lean-env.sh
+source tools/lean-env.sh
+lean_pinned || exit 1
+# Imports as Lean's own header parser reads them (any spacing, comments between), one line per file.
+mapfile -t imports < <(printf '%s\n' "${files[@]}" | lean --deps-json --stdin |
+    jq -r '.imports[] | if .errors == [] then [.result.imports[].module] | unique | join(" ") else "!" end')
+[[ ${#imports[@]} -eq ${#files[@]} ]] || {
+    printf 'lean-style: Lean read the imports of %d of %d files\n' "${#imports[@]}" "${#files[@]}" >&2
+    exit 1
+}
 rc=0
-for f in "${files[@]}"; do
+for i in "${!files[@]}"; do
+    f="${files[$i]}"
     LC_ALL=C.UTF-8 awk -v f="$f" '
         /\t/ { printf "%s:%d: tab\n", f, FNR; bad = 1 }
         /[ \t]$/ { printf "%s:%d: trailing whitespace\n", f, FNR; bad = 1 }
@@ -21,22 +34,19 @@ for f in "${files[@]}"; do
         printf '%s: no final newline\n' "$f"
         rc=1
     fi
-    # Layout (lean.md): Spec = the human-read claims (no proof imports, no theorem); shipped modules
-    # import `Init` + `Std` + their own alone (`import Lean` links all of Lean). TrustMain + tests
-    # are dev-only.
-    case "$f" in
-    Fvtrace/Spec.lean | Fvtrace/Spec/*)
-        LC_ALL=C.UTF-8 awk -v f="$f" '
-            /^import Fvtrace\.Proofs/ { printf "%s:%d: Spec imports Proofs\n", f, FNR; bad = 1 }
-            /^(private |protected )?(theorem|lemma) / { printf "%s:%d: Spec holds a theorem\n", f, FNR; bad = 1 }
-            END { exit bad }' "$f" || rc=1
-        ;;
-    TrustMain.lean | Test*.lean | Tests/* | lakefile.lean) ;;
-    *)
-        LC_ALL=C.UTF-8 awk -v f="$f" '
-            /^import Lean([. ]|$)/ { printf "%s:%d: shipped module imports Lean\n", f, FNR; bad = 1 }
-            END { exit bad }' "$f" || rc=1
-        ;;
-    esac
+    # Proofs reach no other module than the library's root, so no claim can lean on one; shipped code
+    # (all but the audit, the tests + Lake's file) keeps to Init, Std + its own modules, since
+    # `import Lean` links all of Lean.
+    for m in ${imports[$i]}; do
+        case "$f:$m" in
+        *:!) printf '%s: Lean cannot read its imports\n' "$f" ;;
+        TrustMain.lean:* | Test*.lean:* | Tests/*:* | lakefile.lean:*) continue ;;
+        Fvtrace.lean:Fvtrace.Proofs | Fvtrace/Proofs*:Fvtrace.Proofs*) continue ;;
+        *:Fvtrace.Proofs*) printf '%s: imports the proofs (%s)\n' "$f" "$m" ;;
+        *:Init | *:Init.* | *:Std | *:Std.* | *:Fvtrace*) continue ;;
+        *) printf '%s: shipped module imports %s\n' "$f" "$m" ;;
+        esac
+        rc=1
+    done
 done
 exit $rc
