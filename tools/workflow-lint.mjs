@@ -34,6 +34,8 @@ const same = (file, what, got, want) => {
 const sorted = (xs) => xs.map(text).toSorted();
 /** @param {Map} job @returns {Map[]} */
 const steps = (job) => list(job["steps"]).map(map);
+/** The conditional steps whose condition `only` compared. @type {Set<Map>} */
+const compared = new Set();
 /** The one step that runs `run` | uses `uses`: always, its failure the job's failure.
  * @param {string} file @param {Map} job @param {string} run @param {unknown} [condition] */
 const only = (file, job, run, condition) => {
@@ -44,10 +46,9 @@ const only = (file, job, run, condition) => {
   if (found.length !== 1 || !step)
     problems.push(`${file}: ${found.length} steps are \`${run}\`, not 1`);
   else {
+    compared.add(step);
     if (step["if"] !== condition)
       problems.push(`${file}: step \`${run}\` runs if ${text(step["if"])}, not ${text(condition)}`);
-    if (step["continue-on-error"] !== undefined)
-      problems.push(`${file}: step \`${run}\` lets its failure pass`);
   }
   return step ?? {};
 };
@@ -61,31 +62,44 @@ const before = (file, job, first, then, what) => {
   if (i < 0 || j < 0 || i > j) problems.push(`${file}: ${what}`);
 };
 
-// The jobs, in every file: a repository path a step or a job names exists; no job lets a failure
-// pass; a Lean install ends within 10 minutes (each of its attempts is bounded: install-lean.sh).
-for (const [file, tree] of [
+/** Every job of every file. @type {[file: string, name: string, job: Map][]} */
+const jobs = [
   [wf("gate"), gate],
   [wf("build"), build],
   [wf("release"), release],
   [wf("fuzz"), fuzz],
   [wf("codeql"), codeql],
   [act, { jobs: { composite: at(engine, "runs") } }],
-])
-  for (const [name, value] of Object.entries(map(map(tree)["jobs"]))) {
-    const job = map(value);
-    if (job["continue-on-error"] !== undefined)
-      problems.push(`${text(file)}: job ${name} lets its failure pass`);
-    for (const used of [job["uses"], ...steps(job).map((s) => s["uses"])]) {
-      const path = /^\$\/(.*)$/.exec(text(used))?.[1];
-      if (path && !existsSync(path) && !existsSync(`${path}/action.yml`))
-        problems.push(`${text(file)}: ${text(used)} names no file`);
-    }
-    for (const s of steps(job))
-      if (s["run"] === "bash tools/install-lean.sh" && Number(s["timeout-minutes"] ?? 999) > 10)
-        problems.push(
-          `${text(file)}: the Lean install is bounded at ${text(s["timeout-minutes"])} min, not 10`,
-        );
+].flatMap(([file, tree]) =>
+  Object.entries(map(map(tree)["jobs"])).map(
+    ([name, value]) => /** @type {[string, string, Map]} */ ([text(file), name, map(value)]),
+  ),
+);
+
+/** @param {string} name @param {Map} job @param {Map} part the job or one of its steps */
+const labelled = (name, job, part) =>
+  part === job ? `job ${name}` : `job ${name}, step "${text(part["name"])}"`;
+
+// The jobs, in every file: a repository path a step or a job names exists; no job or step lets a
+// failure pass; no matrix leaves a listed job out; a Lean install ends within 10 minutes (each of
+// its attempts is bounded: install-lean.sh).
+for (const [file, name, job] of jobs) {
+  for (const part of [job, ...steps(job)])
+    if (part["continue-on-error"] !== undefined)
+      problems.push(`${file}: ${labelled(name, job, part)} lets its failure pass`);
+  if (at(job, "strategy", "matrix", "exclude") !== undefined)
+    problems.push(`${file}: job ${name}'s matrix excludes a job that it lists`);
+  for (const used of [job["uses"], ...steps(job).map((s) => s["uses"])]) {
+    const path = /^\$\/(.*)$/.exec(text(used))?.[1];
+    if (path && !existsSync(path) && !existsSync(`${path}/action.yml`))
+      problems.push(`${text(file)}: ${text(used)} names no file`);
   }
+  for (const s of steps(job))
+    if (s["run"] === "bash tools/install-lean.sh" && Number(s["timeout-minutes"] ?? 999) > 10)
+      problems.push(
+        `${text(file)}: the Lean install is bounded at ${text(s["timeout-minutes"])} min, not 10`,
+      );
+}
 
 // gate.yml: one job per shard of tools/gate.sh on every push to main + ci/**, pull request + week.
 const job = map(at(gate, "jobs", "gate"));
@@ -279,7 +293,9 @@ same(
 );
 if (
   !steps(installed).some((s) =>
-    text(s["run"]).includes('bash tools/release.sh check dist "$TARGET" "$version"'),
+    text(s["run"])
+      .split("\n")
+      .some((l) => l.trim() === 'bash tools/release.sh check dist "$TARGET" "$version"'),
   )
 )
   problems.push(`${wf("release")} checks no installed archive`);
@@ -297,6 +313,32 @@ same(wf("fuzz"), "the campaign's seconds", at(campaign, "env", "FUZZ_SECONDS"), 
 only(wf("fuzz"), campaign, 'bash tools/fuzz.sh run "$TARGET" "$FUZZ_SECONDS"');
 if (!list(at(fuzz, "on", "schedule")).length) problems.push(`${wf("fuzz")} runs on no schedule`);
 same(wf("fuzz"), "on.push.branches", at(fuzz, "on", "push", "branches"), ["ci/fuzz-**"]);
+
+// Every other condition: a check that a condition turns off is left unrun, and nothing else says so.
+// (The build + publish jobs' are compared above, as are those of the steps that `only` finds.)
+same(
+  "the workflows",
+  "the list of conditions",
+  jobs.flatMap(([file, name, j]) =>
+    [j, ...steps(j)]
+      .filter((part) => part["if"] !== undefined && !compared.has(part))
+      .map((part) => `${file}: ${labelled(name, j, part)}: ${text(part["if"])}`),
+  ),
+  [
+    `${wf("gate")}: job gate, step "Install the browser": matrix.shard == 'e2e'`,
+    `${wf("build")}: job build, step "Select the C compiler": runner.os == 'Windows'`,
+    `${wf("build")}: job build, step "Keep the archive for the release": inputs.release`,
+    `${wf("release")}: job build: github.event_name != 'workflow_dispatch'`,
+    `${wf("release")}: job publish: github.ref_type == 'tag'`,
+    `${wf("release")}: job installed: \${{ !cancelled() && (github.event_name == 'workflow_dispatch' || (needs.build.result == 'success' && needs.publish.result != 'failure')) }}`,
+    `${wf("release")}: job installed, step "Require a release tag": github.event_name == 'workflow_dispatch'`,
+    `${wf("release")}: job installed, step "Download the archive from the release": env.TAG != ''`,
+    `${wf("release")}: job installed, step "Download the archive from the build": env.TAG == ''`,
+    `${wf("fuzz")}: job campaign, step "Keep the crash input": failure()`,
+    `${wf("codeql")}: job analyze, step "Install the Lean toolchain named in lean-toolchain": matrix.language == 'c-cpp'`,
+    `${wf("codeql")}: job analyze, step "Build the FFI shims + the page engine bridge": matrix.language == 'c-cpp'`,
+  ],
+);
 
 for (const p of problems) console.error(`fanout: ${p}`);
 process.exit(problems.length ? 1 : 0);

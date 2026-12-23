@@ -211,11 +211,20 @@ void test("beyondRe2 names lookaround, backreferences, possessives, escapes, cla
     assert.equal(beyondRe2(re), undefined, re);
 });
 
+/** Every value of `key`, whatever its type: one that Renovate reads as unset is a value too.
+ * @param {unknown} v @param {string} key @returns {unknown[]} */
+function settings(v, key) {
+  if (typeof v !== "object" || v === null) return [];
+  /** @type {[string, unknown][]} */
+  const pairs = Object.entries(v);
+  return pairs.flatMap(([k, x]) => (k === key ? [x] : settings(x, key)));
+}
+
 void test("minimumReleaseAge holds the 7-day floor everywhere it is set (deps.md)", () => {
   const top = typeof raw === "object" && raw !== null && "minimumReleaseAge" in raw;
   assert.ok(top, "renovate.json sets no minimumReleaseAge");
-  for (const [, age] of entries(raw).filter(([key]) => key === "minimumReleaseAge")) {
-    const m = /^(\d+) (day|week)s?$/.exec(age);
+  for (const age of settings(raw, "minimumReleaseAge")) {
+    const m = typeof age === "string" ? /^(\d+) (day|week)s?$/.exec(age) : null;
     const days = m ? Number(m[1]) * (m[2] === "week" ? 7 : 1) : 0;
     assert.ok(days >= 7, `minimumReleaseAge ${JSON.stringify(age)} is under 7 days`);
   }

@@ -172,13 +172,20 @@ for (const entry of deferred.filter((e) => e.startsWith("- ")))
 // there or by name from a reached suite of its own file; an unregistered one would never run.
 const named = (/** @type {string} */ text, /** @type {string} */ suite) =>
   new RegExp(`(?<![\\w.'])${suite}(?![\\w'])`).test(text);
-const registry = readFileSync("Tests.lean", "utf8").replaceAll(/--.*$/gm, "");
+/** Lean code without its comments; `strings` = its string literals kept, else emptied.
+ * @param {string} source @param {boolean} strings */
+const lean = (source, strings) =>
+  source.replaceAll(
+    /(?<!\w)r(#*)"[\s\S]*?"\1|"(?:[^"\\]|\\[\s\S])*"|(?<![\w'])'(?:[^'\\]|\\.[^']*)'|\/-[\s\S]*?-\/|--.*/g,
+    (t) => (/^(?:\/-|--)/.test(t) ? " " : strings || t.startsWith("'") ? t : '""'),
+  );
+const registry = lean(read("Tests.lean"), false);
 for (const name of readdirSync("Tests")
   .filter((n) => n.endsWith(".lean"))
   .toSorted()) {
   /** @type {Map<string, string>} */
   const suites = new Map();
-  for (const block of readFileSync(`Tests/${name}`, "utf8").split(/^(?=\S)/m)) {
+  for (const block of lean(read(`Tests/${name}`), false).split(/^(?=\S)/m)) {
     const m =
       /^(?:(?:private|protected|partial|noncomputable) )*def ([\w']+)\s*:\s*TestM Unit\b/.exec(
         block,
@@ -196,9 +203,7 @@ for (const name of readdirSync("Tests")
 // Embedded files: Lake traces no `include_str` read, so a library whose `needs` leaves one out keeps
 // the stale copy on the next edit. Each literal path lies under an input or a build product that the
 // `needs` of its module's library names; an input narrowed by a filter counts as none.
-const uncommented = (/** @type {string} */ text) =>
-  text.replaceAll(/\/-[\s\S]*?-\//g, "").replaceAll(/--.*$/gm, "");
-const lake = uncommented(read("lakefile.lean")).split(/^(?=\S)/m);
+const lake = lean(read("lakefile.lean"), true).split(/^(?=\S)/m);
 /** @type {Map<string, (path: string) => boolean>} */
 const inputs = new Map();
 for (const block of lake) {
@@ -221,7 +226,7 @@ const needs = new Map(
   }),
 );
 for (const file of files.filter((f) => f.endsWith(".lean") && f !== "lakefile.lean"))
-  for (const [, literal] of uncommented(read(file)).matchAll(/\binclude_\w+\s+(?:"([^"]+)")?/g)) {
+  for (const [, literal] of lean(read(file), true).matchAll(/\binclude_\w+\s+(?:"([^"]+)")?/g)) {
     const path = posix.join(posix.dirname(file), literal ?? "?");
     const lib = file.replace(/\.lean$/, "").split("/")[0] ?? "";
     if (!needs.get(lib)?.some((n) => inputs.get(n)?.(path)))

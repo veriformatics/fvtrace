@@ -47,6 +47,11 @@ for (const [name, plant, difference] of /** @type {const} */ ([
   ],
   ["the replays listed", "[[ $1 == verify ]] && echo x", "DIFF self verify (out)"],
   [
+    "the replays in JSON",
+    '[[ $args == " verify --json "* ]] && echo x',
+    "DIFF self verify --json (out)",
+  ],
+  [
     "the complete document",
     '[[ $args == *" --complete "* ]] && echo x',
     "DIFF self eval --complete (out)",

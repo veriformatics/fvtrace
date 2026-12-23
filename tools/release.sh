@@ -15,16 +15,16 @@ cd -- "$root"
 
 glibc_max=2.17
 macos_min=15.0
-# Each file under licenses/ + words that only its own text holds.
-license_texts='lean|Apache License
+# Each file under licenses/ + words that its own text alone holds (`check` demands both).
+license_texts='lean|Apache License 2.0 (Apache)
 lean-toolchain|The GNU MP library is distributed under the GNU LGPL license v3
 gpl-3.0|GNU GENERAL PUBLIC LICENSE
 libuv|libuv
-hacl-star|Apache License
+hacl-star|Copyright {yyyy} {name of copyright owner}
 hacl-star-mit|HACL* Contributors
-mimalloc|Microsoft Corporation
+mimalloc|Daan Leijen
 emscripten|Emscripten
-musl|musl'
+musl|Rich Felker'
 
 die() {
     printf 'release: %s\n' "$*" >&2
@@ -182,7 +182,8 @@ check() (
     while IFS='|' read -r f words; do
         f="licenses/$f.txt"
         has_text "$tmp/$name/$f" || die "$archive lacks $f"
-        grep -qF -- "$words" "$tmp/$name/$f" || die "$archive: $f does not hold \"$words\""
+        [[ "$(cd "$tmp/$name" && grep -lF -- "$words" licenses/*)" == "$f" ]] ||
+            die "$archive: $f is not the one license text with \"$words\""
         grep -qF -- "\`$f\`" "$tmp/$name/NOTICES.md" || die "$archive: NOTICES.md does not name $f"
     done <<<"$license_texts"
     case "$target" in

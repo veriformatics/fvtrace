@@ -61,7 +61,8 @@ lookup)
     LOG_LEVEL=debug LOG_FORMAT=json pnpm dlx --allow-build=re2 --package node@24 --package "renovate@$v" \
         renovate --platform=local --dry-run=lookup --enabled-managers="$2" |
         jq -nR '[inputs | fromjson? | select(.msg == "packageFiles with updates")]
-            | if . == [] then error("renovate.sh: Renovate logged no \"packageFiles with updates\" record") else .[] end'
+            | if . == [] then error("renovate.sh: Renovate logged no \"packageFiles with updates\" record") else .[] end' ||
+        exit 1
     ;;
 *) usage ;;
 esac

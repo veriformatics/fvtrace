@@ -24,11 +24,13 @@ bounded() {
     "$@" &
     pid=$!
     set +m
-    while kill -0 "$pid" 2>/dev/null && ((SECONDS - start < attempt_secs)); do
+    while kill -0 "$pid" 2>/dev/null; do
         if ((!termed && SECONDS - start >= attempt_secs - 1)); then
             kill -- -"$pid" 2>/dev/null || true
             termed=1
         fi
+        # Read after the TERM above: a poll that comes late (a suspended host) still ends the attempt.
+        ((SECONDS - start < attempt_secs)) || break
         sleep 0.2
     done
     ((!termed)) || kill -KILL -- -"$pid" 2>/dev/null || true

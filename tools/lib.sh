@@ -8,6 +8,22 @@ lib_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 if command -v sha256sum >/dev/null 2>&1; then sha256_cmd=(sha256sum); else sha256_cmd=(shasum -a 256); fi
 sha256() { "${sha256_cmd[@]}" <"$1" | cut -d' ' -f1; }
 
+# listed ARRAY COMMAND...: the NUL-separated names that COMMAND prints → ARRAY; its rc (a process
+# substitution drops that status, so a list cut short would read as the whole one).
+listed() {
+    local -n listed_into="$1"
+    local out rc
+    shift
+    out="$(mktemp)" || return 1
+    "$@" >"$out"
+    rc=$?
+    # shellcheck disable=SC2034 # the caller's array
+    if [[ $rc -eq 0 ]]; then mapfile -d '' -t listed_into <"$out"
+    else printf '%s: its list is incomplete (rc %d)\n' "$1" "$rc" >&2; fi
+    rm -f -- "$out"
+    return "$rc"
+}
+
 # This host's platform as tools/tools.lock + tools/wasm.lock name it.
 host_platform() {
     case "$(uname -s)-$(uname -m)" in

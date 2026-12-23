@@ -135,6 +135,9 @@ probe_provision() {
     workflow_plant provision-lake-paths $g '/!.lake\/build\/wasm$/d' "the Lake cache's paths is "
     workflow_plant provision-lake-release $b 's|^          path: dist/fvtrace-\*$|          path: dist/fvtrace-* .lake/build/*|' 'build.yml caches the Lake build'
     workflow_plant provision-lake-late $g '/^      - name: Cache the Lake build$/,/^            lake-/d; $ s/$/ /' 'gate.yml: 0 steps are .actions/cache.'
+    workflow_plant provision-installed-off $r 's/^( *)- name: Check the archive$/&\n\1  if: false/' 'the list of conditions is .*step \\"Check the archive\\": false'
+    workflow_plant provision-installed-echo $r 's/^( *)(bash tools\/release.sh check dist )/\1echo \2/' 'release.yml checks no installed archive'
+    workflow_plant provision-failure $b 's/^( *)run: lake test$/&\n\1continue-on-error: true/' 'build.yml: job build, step "[^"]*" lets its failure pass'
     workflow_plant provision-path $g 's|workflows/build.yml$|workflows/other.yml|' '\$/.github/workflows/other.yml names no file'
 }
 
@@ -147,6 +150,7 @@ probe_fanout() {
     expect fanout-unsharded 'fanout: stage planted has no CI shard' fanout
     STAGES="$table"
     workflow_plant fanout-matrix $g 's/^( +shard: \[)lean, /\1/' 'the shard matrix is \["checks","e2e"\], not \["checks","e2e","lean"\]'
+    workflow_plant fanout-exclude $g 's/^( +)shard: \[.*/&\n\1exclude: [{ shard: lean }]/' "gate.yml: job gate's matrix excludes a job that it lists"
     workflow_plant fanout-binding $g 's/^      SHARD: .*/      SHARD: checks/' 'gate.yml: SHARD is checks, not \$\{\{ matrix.shard \}\}'
     workflow_plant fanout-trigger $g 's|branches: \[main, "ci/\*\*"\]|branches: [main]|' 'on.push.branches is \["main"\]'
     workflow_plant fanout-portability $g '/^  portability:$/,$d' 'gate.yml: portability is null'
@@ -525,6 +529,16 @@ probe_lean_version() {
 }
 with_path() { PATH="$1:$PATH" "${@:2}"; }
 
+# So do the Node stages, at another version than .node-version's.
+probe_node_version() {
+    local stage
+    for stage in js_format js_lint js_types js_test engine e2e fanout spec; do
+        keep .node-version
+        printf '9.9.9\n' >.node-version
+        expect "node-version-${stage//_/-}" 'node: .* is Node v[0-9.]+, \.node-version pins 9\.9\.9' "$stage"
+    done
+}
+
 # The skill's frontmatter as agent hosts read it (YAML): an unquoted value holding ": " (a strict
 # parser reads a nested mapping) and a release the binary does not carry each fail js-test.
 probe_skill_frontmatter() {
@@ -654,24 +668,30 @@ probe_ci_gate() {
         GATE_LEDGER="$backup/ci-ledger.tsv")
     allow ci-second-green "${run[@]}" CI_STUB_RELEASE=success bash tools/ci-gate.sh probe
     rm -f "$ghstate"
-    expect ci-second-red 'ci-gate: release run 102 red' "${run[@]}" CI_STUB_RELEASE=failure bash tools/ci-gate.sh probe
+    expect ci-second-red 'ci-gate: release run 102: red' "${run[@]}" CI_STUB_RELEASE=failure bash tools/ci-gate.sh probe
     # The release run registers after two equal reads; it never registers; a gate job is skipped.
     rm -f "$ghstate"
-    expect ci-late-red 'ci-gate: release run 102 red' "${run[@]}" CI_STUB_RELEASE=failure CI_STUB_LATE=3 \
+    expect ci-late-red 'ci-gate: release run 102: red' "${run[@]}" CI_STUB_RELEASE=failure CI_STUB_LATE=3 \
         bash tools/ci-gate.sh release-probe
     rm -f "$ghstate"
     expect ci-workflow-missing 'ci-gate: within 5 min, no run of: release' "${run[@]}" CI_STUB_LATE=99 \
         bash tools/ci-gate.sh release-probe
     rm -f "$ghstate"
-    expect ci-skipped-job 'ci-gate: gate run 101 skipped: gate \(e2e\)' "${run[@]}" CI_STUB_RELEASE=success \
+    expect ci-skipped-job 'ci-gate: gate run 101: skipped: gate \(e2e\)' "${run[@]}" CI_STUB_RELEASE=success \
         CI_STUB_SKIP='gate (e2e)' bash tools/ci-gate.sh probe
     rm -f "$ghstate" "$backup/ci-ledger.tsv"
     # shellcheck disable=SC2016 # the inner script's own expansions
     allow ci-runner-again "${run[@]}" CI_STUB_RELEASE=success CI_STUB_RUNNERLESS=2 bash -c 'bash tools/ci-gate.sh probe &&
         bash tools/gate-ledger.sh && [[ "$(cut -f6 "$GATE_LEDGER" | sort | uniq -c | xargs)" == "2 class:flake 3 green 2 red" ]]'
-    rm -f "$ghstate" "$ghstate".*
+    rm -f "$ghstate" "$ghstate".* "$backup/ci-ledger.tsv"
     expect ci-runner-never 'ci-gate: release run 102: no runner in 4 attempts' "${run[@]}" CI_STUB_RELEASE=success \
         CI_STUB_RUNNERLESS=9 bash tools/ci-gate.sh probe
+    rm -f "$ghstate" "$ghstate".*
+    # A ledger that takes no row: the red stays unruled, so no rerun hides it.
+    mkdir "$backup/ci-unwritable"
+    expect ci-unrecorded 'release run 102: no runner, and the ledger holds no class of it, so no rerun' \
+        "${run[@]}" GATE_LEDGER="$backup/ci-unwritable" CI_STUB_RELEASE=success CI_STUB_RUNNERLESS=1 \
+        bash tools/ci-gate.sh probe
     rm -f "$ghstate" "$ghstate".*
 }
 
@@ -728,6 +748,10 @@ probe_meta_lint() {
     keep Tests/Planted.lean
     printf 'import Tests.Harness\nnamespace Tests.Planted\ndef tests : TestM Unit := check "planted" false\nend Tests.Planted\n' >Tests/Planted.lean
     expect meta-lint-suite 'Tests/Planted.lean: no suite of Tests.lean runs tests' spec
+    # A call left in a comment, a string or both runs nothing.
+    keep Tests/Wasm.lean
+    sed -i 's|^  fetchTests$|  -- fetchTests\n  check "fetchTests -- /- fetchTests" true|' Tests/Wasm.lean
+    expect meta-lint-suite-comment 'Tests/Wasm.lean: no suite of Tests.lean runs fetchTests' spec
     keep lakefile.lean
     sed -i '/^  needs := #\[skillFiles\]$/d' lakefile.lean
     expect meta-lint-embed "FvtraceSkill.lean: embeds skill/fvtrace/SKILL.md, which no input in FvtraceSkill's needs traces" spec
@@ -765,6 +789,9 @@ probe_renovate() {
     jq '.minimumReleaseAge = "0 days"' renovate.json >"$cfg"
     expect renovate-age 'minimumReleaseAge "0 days" is under 7 days' \
         env FVTRACE_RENOVATE_JSON="$cfg" node --test tests/renovate/
+    jq '.packageRules[0].minimumReleaseAge = null' renovate.json >"$cfg"
+    expect renovate-age-unset 'minimumReleaseAge null is under 7 days' \
+        env FVTRACE_RENOVATE_JSON="$cfg" node --test tests/renovate/
     jq '.packageRules[0].minimumReleaseAge = "1 day"' renovate.json >"$cfg"
     expect renovate-rule-age 'minimumReleaseAge "1 day" is under 7 days' \
         env FVTRACE_RENOVATE_JSON="$cfg" node --test tests/renovate/
@@ -777,8 +804,10 @@ probe_renovate() {
     printf '#!/bin/sh\necho %q\n' '{"1.0.0": "2020-01-01T00:00:00Z"}' >"$stubs/npm"
     printf '#!/bin/sh\necho %q\necho plain line\n' '{"msg": "planted"}' >"$stubs/pnpm"
     chmod +x "$stubs/npm" "$stubs/pnpm"
-    expect renovate-lookup-empty 'Renovate logged no "packageFiles with updates" record' \
-        env PATH="$stubs:$PATH" bash tools/renovate.sh lookup regex
+    # shellcheck disable=SC2016 # the inner script's own expansions
+    expect renovate-lookup-empty 'Renovate logged no "packageFiles with updates" record; rc=1$' \
+        env PATH="$stubs:$PATH" bash -c 'out="$(bash tools/renovate.sh lookup regex 2>&1)"; rc=$?
+            printf "%s; rc=%d\n" "$out" "$rc"; exit "$rc"'
     printf '#!/bin/sh\necho %q\necho plain line\n' '{"msg": "packageFiles with updates"}' >"$stubs/pnpm"
     allow renovate-lookup env PATH="$stubs:$PATH" bash tools/renovate.sh lookup regex
 }
@@ -853,7 +882,7 @@ WebAssembly.instantiate = async (bytes, imports) => {
   const exports = {
     ...instance.exports,
     fvtrace_answer: (...args) => {
-      if (++calls === 7) {
+      if (++calls === Number(process.env.PLANT_CALL ?? 7)) {
         const { fvtrace_alloc: alloc, fvtrace_free: free, memory } = instance.exports;
         const text = new TextEncoder().encode("PANIC planted" + (process.env.PLANT_END ?? ""));
         const at = alloc(text.length + 16);
@@ -874,6 +903,8 @@ PLANT
     for end in $'\n' ''; do
         expect "engine-panic${end:+-line}" 'fvTrace engine: PANIC planted' \
             env PLANT_END="$end" node --import "$plant" tests/engine/engine.test.mjs
+        expect "engine-panic-corpus${end:+-line}" 'output of the engine' \
+            env PLANT_END="$end" PLANT_CALL=1 node --import "$plant" tests/engine/corpus.test.mjs
     done
 }
 
@@ -1005,6 +1036,13 @@ STUB
             expect scale-no-bytes 'FAIL wide check n=2: no output size' "${run[@]}"
         STUB_SERVE=200 PATH="$(stand_in awk '[[ $* == *VmHWM* ]] && exit 7; exec "$real" "$@"')" \
             expect scale-no-rss 'FAIL wide serve n=2: no memory reading' "${run[@]}"
+        # Each instrument prints its reading, then fails.
+        STUB_SERVE=200 PATH="$(stand_in wc '"$real" "$@"; exit 7')" \
+            expect scale-bad-bytes 'FAIL wide serve n=2: no output size' "${run[@]}"
+        STUB_SERVE=200 PATH="$(stand_in awk '"$real" "$@"; rc=$?; [[ $* == *VmHWM* ]] && exit 7; exit $rc')" \
+            expect scale-bad-rss 'FAIL wide serve n=2: no memory reading' "${run[@]}"
+        STUB_SERVE=200 PATH="$(stand_in awk '"$real" "$@"; rc=$?; [[ $* == *"%.6f\", b - a"* ]] && exit 7; exit $rc')" \
+            expect scale-bad-wall 'FAIL wide serve n=2: no wall time' "${run[@]}"
         PATH="$(stand_in node '[[ $1 == */scale.mjs && $2 == shapes ]] && { echo wide; exit 7; }; exec "$real" "$@"')" \
             expect scale-no-shapes 'the generator lists no shape wide' \
             bash tools/scale.sh --assert --bin "$stub" --n 2
@@ -1124,9 +1162,13 @@ probe_release() {
     expect release-version "fvtrace --version printed \"fvtrace $version\", not \"fvtrace 9.9.9\"" \
         bash tools/release.sh check "$dist" linux-x86_64 9.9.9
     local texts="$tree/fvtrace-9.9.9-linux-x86_64/licenses"
-    cp "$texts/hacl-star-mit.txt" "$backup/mit" && cp "$texts/hacl-star.txt" "$texts/hacl-star-mit.txt" && repack
-    expect release-license-text 'licenses/hacl-star-mit.txt does not hold "HACL\* Contributors"' \
+    cp "$texts/hacl-star-mit.txt" "$backup/mit" && echo planted >"$texts/hacl-star-mit.txt" && repack
+    expect release-license-text 'licenses/hacl-star-mit.txt is not the one license text with "HACL\* Contributors"' \
         bash tools/release.sh check "$dist" linux-x86_64 9.9.9
+    cp "$texts/mimalloc.txt" "$backup/mimalloc" && cp "$backup/mit" "$texts/mimalloc.txt" && cp "$backup/mit" "$texts/hacl-star-mit.txt" && repack
+    expect release-license-twice 'is not the one license text with ' \
+        bash tools/release.sh check "$dist" linux-x86_64 9.9.9
+    cp "$backup/mimalloc" "$texts/mimalloc.txt"
     cp "$backup/mit" "$texts/hacl-star-mit.txt" && rm "$texts/musl.txt" && mkdir "$texts/musl.txt" && repack
     expect release-license-folder 'fvtrace-9.9.9-linux-x86_64.tar.gz lacks licenses/musl.txt' \
         bash tools/release.sh check "$dist" linux-x86_64 9.9.9
@@ -1186,11 +1228,15 @@ probe_pin_tool() {
     release() {
         for asset in "$@"; do
             jq -n --arg n "actionlint_8.0.0_${asset/ /_}.tar.gz" --arg d "sha256:$(printf 'a%.0s' {1..64})" \
-                '{name: $n, digest: $d, browser_download_url: "https://github.com/rhysd/actionlint/releases/download/v8.0.0/\($n)"}'
+                '{name: $n, digest: (if $n | test("none") then null else $d end), browser_download_url: "https://github.com/rhysd/actionlint/releases/download/v8.0.0/\($n)"}'
         done | jq -s '{assets: .}' >"$d/release.json"
     }
     release 'linux amd64' 'linux x86_64' 'darwin amd64' 'darwin arm64'
     expect pin-tool-platforms 'actionlint 8.0.0 has no single asset with a digest for linux-aarch64' \
+        env PATH="$d/bin:$PATH" bash "$d/tools/pin-tool.sh" actionlint 8.0.0
+    # A second asset of a platform, without a digest.
+    release 'linux amd64' 'linux arm64' 'darwin amd64' 'darwin arm64' 'linux x86_64_none'
+    expect pin-tool-no-digest 'actionlint 8.0.0 has no single asset with a digest for linux-x86_64' \
         env PATH="$d/bin:$PATH" bash "$d/tools/pin-tool.sh" actionlint 8.0.0
     allow pin-tool-kept cmp tools/tools.lock "$d/tools/tools.lock"
     release 'linux amd64' 'linux arm64' 'darwin amd64' 'darwin arm64' 'windows amd64'
@@ -1252,6 +1298,10 @@ probe_c_abi() {
     sed -i 's/^LEAN_EXPORT lean_obj_res fvtrace_sha256_new(void)/LEAN_EXPORT lean_obj_res fvtrace_sha256_new(lean_obj_arg world)/' \
         c/fvtrace_digest.c
     expect c-abi 'conflicting types for .fvtrace_sha256_new' c_abi
+    # One fuzz target's own export (the driver reads one per build).
+    keep .lake/build/ir/FvtraceFuzz.c
+    sed -i -E 's/(fvtrace_fuzz_json\(lean_object\*)( v_input[a-z0-9_]*)?\)/\1\2, uint8_t)/' .lake/build/ir/FvtraceFuzz.c
+    expect c-abi-fuzz 'conflicting types for .fvtrace_fuzz_json' c_abi
 }
 
 # The fast gate skips the engine stage while `engine_key` holds: a changed engine input must change
@@ -1274,6 +1324,9 @@ probe_fast_engine() {
     keep .lake/build/wasm/engine.b64
     rm .lake/build/wasm/engine.b64
     expect fast-engine-key-unread 'engine input unread' "${same[@]}" "$key"
+    # shellcheck disable=SC2016 # the stand-in's own script
+    PATH="$(stand_in git '[[ $1 == ls-files ]] && { printf "web/engine.js\0"; exit 2; }; exec "$real" "$@"')" \
+        expect fast-engine-key-cut 'engine input unread' "${same[@]}" "$key"
 }
 
 # Every pinned scanner missing from .tools/bin (a fetch that installs none) while the host holds
@@ -1323,7 +1376,7 @@ probe_empty_inputs() {
     local empty="$backup/empty-tests/" repo="$backup/empty-repo"
     mkdir -p "$empty" "$repo"
     git -C "$repo" init -q
-    mkdir -p "$repo/tools" && cp tools/lean-style.sh "$repo/tools/"
+    mkdir -p "$repo/tools" && cp tools/{lean-style,lib}.sh "$repo/tools/"
     # shellcheck disable=SC2016 # the inner script's own expansions
     expect empty-node-tests 'no test file in' \
         bash -c 'source tools/gate.sh; node_tests "$1"' _ "$empty"
@@ -1347,14 +1400,15 @@ probe_empty_inputs() {
     printf '#!/bin/sh\necho planted git failure >&2\nexit 2\n' >"$backup/git" && chmod +x "$backup/git"
     expect empty-filler 'filler: git grep failed' with_path "$backup" filler
     expect empty-leftovers 'git cannot list the untracked files' with_path "$backup" leftovers ''
+    expect empty-shell 'shell_files: its list is incomplete' with_path "$backup" shell
+    expect empty-lean-list 'git: its list is incomplete' with_path "$backup" lean_style
     rm "$backup/git"
     keep planted-é.sh
     # shellcheck disable=SC2016 # the planted script's text
     printf '#!/bin/sh\necho $1\n' >planted-é.sh
     expect shell-name 'planted-.*SC2086|SC2086' shell
-    keep .node-version
-    printf '9.9.9\n' >.node-version
-    expect node-pin 'node: .* is Node v[0-9.]+, \.node-version pins 9\.9\.9' node_pinned
+    # shellcheck disable=SC2016 # the inner script's own expansions
+    allow node-colored env FORCE_COLOR=1 bash -c 'source tools/gate.sh; node_tests tests/skill/'
 }
 
 # lean.md layout: a Spec file importing Proofs or holding a theorem + a shipped module importing
@@ -1427,6 +1481,9 @@ probe_fuzz() {
     expect fuzz-unknown-target 'FAIL .*/bogus: no target is named bogus' "${replay[@]}" "$corpus"
     rm -r "$corpus/bogus" "$corpus/digest"
     expect fuzz-empty-target 'fuzz-replay digest: FAIL no inputs' "${replay[@]}" "$corpus"
+    keep tools/fuzz.sh
+    sed -i 's/^\(targets=(.*\) digest)$/\1)/' tools/fuzz.sh
+    expect fuzz-campaign-targets 'tools/fuzz.sh lists other targets than the replay' fuzz
     expect fuzz-panic-env 'set LEAN_ABORT_ON_PANIC=1' env -u LEAN_ABORT_ON_PANIC \
         .lake/build/bin/fvtrace-fuzz replay tests/fuzz
     # The campaign build recompiles what a changed header reaches (a stand-in compiler that writes
@@ -1471,7 +1528,7 @@ probe_dispatch() {
 
 probes=("$@")
 [[ ${#probes[@]} -gt 0 ]] ||
-    probes=(lean_style fanout meta trust trust_implemented_by capability trust_replays replay_policy trust_cache audit vendor cli lean_pure palette assets engine examples wasm scale compare release locks pin_tool dispatch mutate install release_tmpdir c_headers c_abi load ledger fast_engine fast_tools together empty_inputs layout renovate engines provision install_dir fetch_retry fetch_zip lean_version skill_frontmatter leftovers filler ci_gate meta_lint fuzz)
+    probes=(lean_style fanout meta trust trust_implemented_by capability trust_replays replay_policy trust_cache audit vendor cli lean_pure palette assets engine examples wasm scale compare release locks pin_tool dispatch mutate install release_tmpdir c_headers c_abi load ledger fast_engine fast_tools together empty_inputs layout renovate engines provision install_dir fetch_retry fetch_zip lean_version node_version skill_frontmatter leftovers filler ci_gate meta_lint fuzz)
 ended=0
 for p in "${probes[@]}"; do
     if ! declare -F "probe_$p" >/dev/null; then

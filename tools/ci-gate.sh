@@ -100,12 +100,23 @@ wait_run() {
 
 # Appends the jobs of the run on stdin to the ledger. $1 tree, $2 run id.
 record() {
-    rows "$1" "$2" | bash tools/gate-ledger.sh append ||
-        printf 'ci-gate: the ledger lacks run %s\n' "$2" >&2
+    rows "$1" "$2" | bash tools/gate-ledger.sh append && return
+    printf 'ci-gate: the ledger lacks run %s\n' "$2" >&2
+    return 1
+}
+
+# Puts the runnerless jobs of the run on stdin on record + classifies each: what a rerun asks for
+# first. $1 tree, $2 run id, $3 their names.
+excuse() {
+    local job
+    jq "$jq_defs"'.jobs |= map(select(no_runner))' | record "$1" "$2" || return 1
+    while IFS= read -r job; do
+        bash tools/gate-ledger.sh classify "$job" flake "ci:$2" || return 1
+    done <<<"$3"
 }
 
 main() {
-    local branch sha list tree line id name run job idle unrun attempt
+    local branch sha list tree line id name run idle unrun attempt why
     local -a runs=() red=()
     cd -- "$root" || exit 2
     [[ $# -eq 1 && -n "$1" ]] || {
@@ -147,13 +158,12 @@ main() {
                 record "$tree" "$id" <<<"$run"
                 break
             fi
-            # The reds are on record + classified before any rerun. A rerun lists the finished jobs
-            # again, so they are recorded once no rerun follows.
-            jq "$jq_defs"'.jobs |= map(select(no_runner))' <<<"$run" | record "$tree" "$id"
-            while IFS= read -r job; do
-                bash tools/gate-ledger.sh classify "$job" flake "ci:$id"
-            done <<<"$idle"
-            if [[ $attempt -lt $attempts ]] && gh run rerun "$id" --failed; then
+            # A rerun lists the finished jobs again, so they are recorded once no rerun follows.
+            if ! excuse "$tree" "$id" "$idle" <<<"$run"; then
+                why="no runner, and the ledger holds no class of it, so no rerun"
+            elif [[ $attempt -eq $attempts ]]; then why="no runner in $attempts attempts (classified flake)"
+            elif ! gh run rerun "$id" --failed; then why="no runner (classified flake), and GitHub refused the rerun"
+            else
                 printf 'ci-gate: %s run %s: asked for a runner again (attempt %s of %s)\n' \
                     "$name" "$id" "$((attempt + 1))" "$attempts"
                 continue
@@ -163,24 +173,16 @@ main() {
         done
         unrun="$(skipped "$name" <<<"$run" | paste -sd, -)"
         if [[ -n "$unrun" ]]; then
-            red+=("$line"$'\t'"skipped: $unrun")
+            red+=("$line"$'\t'"skipped: $unrun: no check ran there; $branch kept")
+        elif [[ -n "$idle" ]]; then
+            red+=("$line"$'\t'"$why; $branch kept; later: gh run rerun $id --failed")
         elif [[ "$(jq -r '.conclusion // empty' <<<"$run")" != success ]]; then
-            red+=("$line"$'\t'"${idle:+runnerless}")
+            red+=("$line"$'\t'"red; $branch kept (gh run view $id --log-failed); classify each red job: bash tools/gate-ledger.sh classify JOB product|gate|flake|planted ci:$id")
         fi
     done
     for line in "${red[@]}"; do
-        IFS=$'\t' read -r id name idle <<<"$line"
-        if [[ "$idle" == skipped:* ]]; then
-            printf 'ci-gate: %s run %s %s: no check ran there; %s kept\n' "$name" "$id" "$idle" "$branch" >&2
-            continue
-        fi
-        if [[ -n "$idle" ]]; then
-            printf 'ci-gate: %s run %s: no runner in %s attempts (classified flake); %s kept; later: gh run rerun %s --failed\n' \
-                "$name" "$id" "$attempts" "$branch" "$id" >&2
-            continue
-        fi
-        printf 'ci-gate: %s run %s red; %s kept (gh run view %s --log-failed); classify each red job: bash tools/gate-ledger.sh classify JOB product|gate|flake|planted ci:%s\n' \
-            "$name" "$id" "$branch" "$id" "$id" >&2
+        IFS=$'\t' read -r id name why <<<"$line"
+        printf 'ci-gate: %s run %s: %s\n' "$name" "$id" "$why" >&2
     done
     [[ ${#red[@]} -eq 0 ]] || exit 1
     if git push -q origin --delete "$branch"; then

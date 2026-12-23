@@ -27,7 +27,8 @@ lines="$(jq -r --arg n "$name" --arg v "$version" --arg p "$platforms" '.assets[
     | select("\($os)-\($arch)" | IN($p | split("\n")[]))
     | "\($n) \($v) \($os)-\($arch) \(.digest // "" | sub("^sha256:"; "")) \(.browser_download_url)"' <<<"$release" | sort)"
 for platform in $platforms; do
-    if [[ "$(grep -c -E "^[^ ]+ [^ ]+ $platform [0-9a-f]{64} " <<<"$lines")" -ne 1 ]]; then
+    if ! awk -v p="$platform" '$3 == p { n++; digests += $4 ~ /^[0-9a-f]+$/ && length($4) == 64 }
+        END { exit !(n == 1 && digests == 1) }' <<<"$lines"; then
         printf 'pin-tool: %s %s has no single asset with a digest for %s, found:\n%s\n' "$name" "$version" "$platform" "$lines" >&2
         exit 1
     fi

@@ -94,6 +94,7 @@ for spec in "${inputs[@]}"; do
     IFS='|' read -r label project trace claim whatif <<<"$spec"
     on=("$label" "$project" "$trace")
     cmp_run "${on[@]}" verify
+    cmp_run "${on[@]}" verify --json
     cmp_run "${on[@]}" eval --complete
     cmp_run "${on[@]}" eval
     for cmd in check claims gaps experiments; do

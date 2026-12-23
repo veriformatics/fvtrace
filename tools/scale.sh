@@ -121,10 +121,14 @@ since() { awk -v a="$1" -v b="$EPOCHREALTIME" 'BEGIN { printf "%.6f", b - a }'; 
 tck="$(getconf CLK_TCK)"
 # The server's user CPU seconds (/proc stat field 14, in clock ticks) + its peak RSS (KiB; 0 = not
 # read, which fails the row).
-srv_user() { awk -v t="$tck" '{ printf "%.2f", $14 / t }' "/proc/$srv/stat" 2>/dev/null || echo 0; }
+srv_user() {
+    local s
+    s="$(awk -v t="$tck" '{ printf "%.2f", $14 / t }' "/proc/$srv/stat" 2>/dev/null)" || s=0
+    printf '%s' "$s"
+}
 srv_rss() {
     local kib
-    kib="$(awk '/^VmHWM:/ { print $2 }' "/proc/$srv/status" 2>/dev/null)"
+    kib="$(awk '/^VmHWM:/ { print $2 }' "/proc/$srv/status" 2>/dev/null)" || kib=0
     printf '%s' "${kib:-0}"
 }
 # answers FILE SCHEMA: the file holds a whole document of that schema (its first member; checked on
@@ -136,13 +140,13 @@ answers() {
 # One request to the server: its row (step rc wall user rss bytes) → "$rows"; wall counts from
 # $3 (default: now), user CPU from $4 (default: the server's so far, at the request).
 srv_ask() {
-    local step="$1" t="${3:-$EPOCHREALTIME}" u0="${4:-$(srv_user)}" code rc wall user want
+    local step="$1" t="${3:-$EPOCHREALTIME}" u0="${4:-$(srv_user)}" code rc wall user want bytes
     printf '%s' "$2" >"$work/body"
     code="$(curl -s -o "$work/answer" -w '%{http_code}' --max-time "$limit" \
         -H "Authorization: Bearer $token" -H 'Content-Type: application/json' \
         --data-binary @"$work/body" "http://127.0.0.1:$port/api/answer")"
     rc=$?
-    wall="$(since "$t")"
+    wall="$(since "$t")" || wall=-
     if [[ $rc -eq 28 ]]; then printf '%s 124 timeout - %s 0\n' "$step" "$(srv_rss)" >>"$rows"
     else
         user="$(awk -v a="$u0" -v b="$(srv_user)" 'BEGIN { printf "%.2f", b - a }')"
@@ -153,8 +157,8 @@ srv_ask() {
             printf 'scale: %s: the answer is no whole %s document\n' "$step" "$want" >&2
             rc=1
         fi
-        printf '%s %s %s %s %s %s\n' "$step" "$rc" "$wall" "$user" "$(srv_rss)" \
-            "$(wc -c <"$work/answer")" >>"$rows"
+        bytes="$(wc -c <"$work/answer")" || bytes=-
+        printf '%s %s %s %s %s %s\n' "$step" "$rc" "$wall" "$user" "$(srv_rss)" "$bytes" >>"$rows"
     fi
 }
 
@@ -342,7 +346,8 @@ for shape in "${shapes[@]}"; do
                     FVTRACE_HOME="$work/home" timeout "$limit" /usr/bin/time -o "$work/time" \
                         -f '%U %M' "$bin" "${args[@]}" 2>/dev/null | wc -c >"$work/bytes"
                     codes=("${PIPESTATUS[@]}")
-                    wall="$(since "$t")" rc=${codes[0]}
+                    wall="$(since "$t")" || wall=-
+                    rc=${codes[0]}
                     mark end "$shape-$n" "$cmd" "$r" "$rc"
                     # GNU time puts "Command exited with non-zero status N" above its format line.
                     user="" rss=""

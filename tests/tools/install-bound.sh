@@ -35,6 +35,13 @@ sleep 2
     printf 'FAIL: a child of the attempt outlived its bound (rc %s)\n' "$rc" >&2
     exit 1
 }
+# A poll that comes past the bound (its shell held up) still ends the attempt.
+# shellcheck disable=SC2329 # `bounded` calls it
+sleep() { command sleep 2.2; }
+bounded bash -c 'command sleep 5; exit 7'
+rc=$?
+unset -f sleep
+[[ $rc -eq 124 ]] || { printf 'FAIL: a late poll let the attempt run on (rc %s)\n' "$rc" >&2; exit 1; }
 # Quick controls: a budget whose TERM point (2 s) no millisecond command reaches.
 attempt_secs=3
 bounded bash -c 'exit 7'

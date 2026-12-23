@@ -13,10 +13,11 @@ export PATH="$root/.tools/bin:$root/node_modules/.bin:$PATH"
 source "$root/tools/lean-env.sh"
 # shellcheck source=tools/lib.sh
 source "$root/tools/lib.sh"
-# Switches that narrow a suite or point it at a planted file (a mutation run's focus, a probe): an
-# inherited one would let a stage pass over tests it never ran.
+# Switches that narrow a suite, point it at a planted file (a mutation run's focus, a probe) or color
+# the report that `node_tests` reads: an inherited one would let a stage pass over tests it never ran,
+# or fail over tests that passed.
 unset FVTRACE_TEST_AREAS FVTRACE_ENGINE_SEED FVTRACE_PALETTE_CSS FVTRACE_RENOVATE_JSON \
-    FVTRACE_SKILL_MD FVTRACE_SMOKE_BIN NODE_OPTIONS
+    FVTRACE_SKILL_MD FVTRACE_SMOKE_BIN NODE_OPTIONS FORCE_COLOR
 
 failed=()
 
@@ -149,14 +150,10 @@ stage_names() { awk 'NF { print $1 }' <<<"$STAGES"; }
 # Every shard STAGES names, once each, in first-use order.
 shard_names() { awk 'NF { for (i = 2; i <= NF; i++) if (!seen[$i]++) print $i }' <<<"$STAGES"; }
 
-tools() {
-    local rc=0
-    bash tools/fetch-tools.sh && tools_local || rc=1
-    node_pinned || rc=1
-    return $rc
-}
+tools() { bash tools/fetch-tools.sh && tools_local; }
 
-# The Node that runs the suites, linters + type checks = .node-version's, as CI installs it.
+# The Node that runs the suites, linters + type checks = .node-version's, as CI installs it: each stage
+# that runs one opens with this, as the Lean stages do with `lean_pinned`.
 node_pinned() {
     local want have
     want="$(tr -d '[:space:]' <.node-version)"
@@ -204,10 +201,11 @@ lean_pure() { lean_pinned && lake env lean --run TestPure.lean; }
 # Each C function that two sources name (the FFI shims, the page engine bridge, the fuzz driver |
 # Lean's generated C) has one type in both: each pair compiles as one translation unit, since a
 # linker compares names alone, so a changed calling convention (Lean dropped the `IO` world
-# argument) would otherwise run as undefined behavior.
+# argument) would otherwise run as undefined behavior. The fuzz driver calls another function per
+# target (`tools/fuzz.sh targets`; page = the bridge's).
 c_abi() {
-    local rc=0 first second define found ir=.lake/build/ir inc
-    lean_pinned || return 1
+    local rc=0 first second define found targets ir=.lake/build/ir inc
+    lean_pinned && targets="$(bash tools/fuzz.sh targets)" || return 1
     inc=(-I"$(lean --print-prefix)/include" -Ic/hacl -Ic/hacl/include -DKRML_VERIFIED_UINT128)
     while read -r first second define; do
         found="$(cc -fsyntax-only -w "${inc[@]}" "-D$define" -include "$first" "$second" 2>&1)" || {
@@ -218,8 +216,8 @@ c_abi() {
 c/fvtrace_digest.c $ir/Fvtrace/Digest.c FVTRACE_ABI
 c/fvtrace_files.c $ir/Fvtrace/Replace.c FVTRACE_ABI
 c/page_engine.c $ir/Fvtrace/Snapshot.c FVTRACE_ABI
-tools/fuzz/driver.c $ir/FvtraceFuzz.c FVTRACE_FUZZ_TARGET=digest
 c/page_engine.c tools/fuzz/driver.c FVTRACE_FUZZ_PAGE
+$(grep -vx page <<<"$targets" | sed "s|^|tools/fuzz/driver.c $ir/FvtraceFuzz.c FVTRACE_FUZZ_TARGET=|")
 EOF
     return $rc
 }
@@ -284,6 +282,7 @@ EOF
 # that registers none (or whose names a filter leaves out) as one passed test named by its path.
 node_tests() {
     local d
+    node_pinned || return 1
     for d in "$@"; do
         compgen -G "$d*.test.mjs" >/dev/null || { printf 'no test file in %s\n' "$d" >&2; return 1; }
     done
@@ -299,9 +298,10 @@ node_tests() {
         printf 'node_tests: a file ran no test\n' >&2
         rc=1
     fi
-    # ops.md: a suite names its three slowest parts (top-level tests, by their reported time).
-    sed -nE 's/^[✔✖] (.+) \(([0-9.]+)ms\)$/\2\t\1/p' <<<"$out" | sort -t$'\t' -k1,1 -rn | head -3 |
-        awk -F'\t' '{ printf "%s%s %.0f ms", (NR > 1 ? ", " : "slowest: "), $2, $1 } END { if (NR) print "" }'
+    # ops.md: a suite names its three slowest parts (top-level tests, by their reported time; the
+    # report repeats a failed one).
+    sed -nE 's/^[✔✖] (.+) \(([0-9.]+)ms\)$/\2\t\1/p' <<<"$out" | awk '!seen[$0]++' |
+        sort -t$'\t' -k1,1 -rn | head -3 | awk -F'\t' '{ printf "%s%s %.0f ms", (NR > 1 ? ", " : "slowest: "), $2, $1 } END { if (NR) print "" }'
     return "$rc"
 }
 
@@ -310,17 +310,30 @@ engine() { node_tests tests/engine/; }
 # The fuzz targets (FvtraceFuzz.lean) on the committed seed corpus + every pinned crash input
 # (tests/fuzz/<target>/), unsanitized + without libFuzzer: the same Lean code the campaigns
 # (tools/fuzz.sh; scheduled CI fuzz.yml) drive. A panic aborts the replay (LEAN_ABORT_ON_PANIC).
-fuzz() { LEAN_ABORT_ON_PANIC=1 .lake/build/bin/fvtrace-fuzz replay tests/fuzz; }
+# The campaigns' targets (tools/fuzz.sh; its list = fuzz.yml's by `fanout`) = the replay's.
+fuzz() {
+    local out rc
+    out="$(LEAN_ABORT_ON_PANIC=1 .lake/build/bin/fvtrace-fuzz replay tests/fuzz 2>&1)"
+    rc=$?
+    printf '%s\n' "$out"
+    if ! diff <(bash tools/fuzz.sh targets | sort) \
+        <(sed -n 's/^fuzz-replay \([^:]*\):.*/\1/p' <<<"$out" | sort -u) >&2; then
+        printf 'fuzz: tools/fuzz.sh lists other targets than the replay\n' >&2
+        rc=1
+    fi
+    return $rc
+}
 
 # What the engine stage reads, by name + content: the page's engine, its loader + worker, the native
 # binaries it is compared with, its tests, their traces + pinned projects, the page target's fuzz
-# inputs, the published schema, Node's version. The fast gate skips the stage while this key equals
+# inputs, the published schema, Node's version, the locked packages. The fast gate skips the stage while this key equals
 # its last pass's; the full gate always runs it. An input that cannot be read → no key (rc 1), so
 # nothing is skipped.
 engine_key() {
-    local files sums
-    mapfile -d '' -t files < <(git ls-files -z -co --exclude-standard -- web/engine.js web/worker.js \
-        tests/engine tests/fixtures tests/fuzz/page examples schema .node-version)
+    local files=() sums
+    listed files git ls-files -z -co --exclude-standard -- web/engine.js web/worker.js \
+        tests/engine tests/fixtures tests/fuzz/page examples schema .node-version package.json \
+        pnpm-lock.yaml || return 1
     [[ ${#files[@]} -gt 0 ]] || return 1
     sums="$(sha256sum -- "${files[@]}" .lake/build/wasm/engine.b64 .lake/build/bin/fvtrace \
         .lake/build/bin/fvtrace-tests)" || return 1
@@ -337,10 +350,11 @@ prettier_files() {
         'schema/*' '.github/*' ':(top,glob)*.json' ':(top,glob).*.json' ':!lake-manifest.json'
 }
 
-js_format() { prettier_files | xargs -0 prettier --check; }
+js_format() { node_pinned && prettier_files | xargs -0 prettier --check; }
 
 js_lint() {
     local rc=0
+    node_pinned || return 1
     oxlint --type-aware --deny-warnings web tests tools ./*.mjs || rc=1
     stylelint 'web/**/*.css' || rc=1
     html-validate web || rc=1
@@ -349,6 +363,7 @@ js_lint() {
 
 js_types() {
     local rc=0 p
+    node_pinned || return 1
     for p in . web tests/e2e; do tsc -p "$p" || rc=1; done
     return $rc
 }
@@ -376,7 +391,7 @@ vendor() { bash tools/vendor-hacl.sh --verify; }
 # set of files other than the release's (tests/release/).
 js_test() { node_tests tests/schema/ tests/palette/ tests/deps/ tests/renovate/ tests/release/ tests/skill/; }
 
-e2e() { playwright test; }
+e2e() { node_pinned && playwright test; }
 
 # Decides `pnpm audit --json` output: any advisory fails; split out so tools/gate-probe.sh can feed
 # it a planted report. A missing `advisories` object (registry error) fails.
@@ -434,6 +449,7 @@ workflows() {
 # = tools/workflow-lint.mjs on the parsed YAML.
 fanout() {
     local rc=0
+    node_pinned || return 1
     awk 'NF == 1 { print "fanout: stage " $1 " has no CI shard"; bad = 1 } END { exit bad }' \
         <<<"$STAGES" >&2 || rc=1
     node tools/workflow-lint.mjs "$(shard_names | paste -sd, -)" \
@@ -446,6 +462,7 @@ fanout() {
 # retired prototypes).
 spec() {
     local rc=0
+    node_pinned || return 1
     sh .agent/spec-lint .agent/spec.md || rc=1
     node tools/meta-lint.mjs || rc=1
     return $rc
@@ -466,15 +483,16 @@ filler() {
 
 # Every shell script under the pinned ShellCheck (tools/tools.lock; after `tools` fetched it, so
 # outside TOGETHER): `*.sh` + each other file whose shebang names sh or bash (`.agent/spec-lint`).
-shell() {
-    local files=()
-    tools_local shellcheck || return 1
-    mapfile -d '' -t files < <(
-        git ls-files -z -co --exclude-standard -- '*.sh'
+shell_files() {
+    git ls-files -z -co --exclude-standard -- '*.sh' &&
         git ls-files -z -co --exclude-standard -- ':!*.sh' | xargs -0 awk 'FNR == 1 {
             if (/^#!(\/usr)?\/bin\/(env +)?(ba)?sh([ \t]|$)/) printf "%s%c", FILENAME, 0
             nextfile }'
-    )
+}
+
+shell() {
+    local files=()
+    tools_local shellcheck && listed files shell_files || return 1
     [[ ${#files[@]} -gt 0 ]] || { printf 'shell: no script selected\n' >&2; return 1; }
     shellcheck -- "${files[@]}"
 }
