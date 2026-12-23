@@ -423,6 +423,16 @@ def logTests : TestM Unit := withFixture fun f => do
     (rc == 0 && member (parsed out) "log" ==
         .str ((← IO.FS.realPath f.entry) / "replays.log").toString &&
       member (parsed out) "runs" == .arr events && err.isEmpty) (out ++ err)
+  -- A log that is itself a link: the file it names, as every entry names real paths.
+  let moved := f.dir / "moved.log"
+  IO.FS.rename logPath moved
+  let linked ← symlink moved logPath
+  let (rc, out, _) ← f.run ["verify", "--log", "--json"]
+  check "notices log: a linked log is named by its real path"
+    (linked && rc == 0 && member (parsed out) "log" == .str (← IO.FS.realPath moved).toString &&
+      member (parsed out) "runs" == .arr events) out
+  unlink logPath
+  IO.FS.rename moved logPath
   let before ← readIf logPath
   IO.FS.writeFile f.trace "{"
   let (rc, out, _) ← f.run ["verify", "--log", "--json"]
@@ -479,6 +489,22 @@ def logTests : TestM Unit := withFixture fun f => do
       member (replayOf pinnedNow) "output" != .null &&
       member (replayOf pinnedNow (position := 1)) "output" != .null) err
 
+/-- A command that died while it wrote leaves a line without its end: the next entry starts a line
+of its own, so a whole entry stays readable and a cut one is the one line skipped. -/
+def cutLogTests : TestM Unit := withFixture fun f => do
+  let logPath := f.entry / "replays.log"
+  let _ ← f.run ["verify", "--run"]
+  let whole ← readIf logPath
+  for (kept, cut, bad) in [(1, whole.trimAsciiEnd.toString, 0), (0, (whole.take 40).toString, 1)] do
+    IO.FS.writeFile logPath cut
+    let (rc, _, err) ← f.run ["verify", "--run"]
+    let (logRc, out, logErr) ← f.run ["verify", "--log", "--json"]
+    check s!"notices log: the entry after a line without its end is whole ({bad} line skipped)"
+      (rc == 0 && logRc == (if bad == 0 then 0 else 1) &&
+        (items (member (parsed out) "runs")).length == kept + 1 &&
+        count logErr s!"fvtrace: {bad} line(s) of " == bad &&
+        (← readIf logPath).startsWith (cut ++ "\n{")) (err ++ out ++ logErr)
+
 /-- A log is independent of a draft's location + initialization. -/
 def freshTests : TestM Unit := withFixture fun f => do
   let freshHome := f.dir / "fresh-home"
@@ -528,6 +554,18 @@ def duplicateTests : TestM Unit := withFixture fun f => do
 
 /-- Replays may edit the draft: a notice write must preserve that external edit + the log. -/
 def refusalTests : TestM Unit := withFixture fun f => do
+  -- `review` writes through the same guard: the trace it read is not the one there now.
+  let read ← match decodeTrace (← IO.FS.readBinFile f.trace) with
+    | .ok t => pure t
+    | .error _ => throw (IO.userError "the fixture does not decode")
+  let tg : Store.Target := { trace := f.trace, project := f.project, entry := f.entry }
+  write f.trace (put f.pinned "questions" (some (.arr [])))
+  let edited ← IO.FS.readFile f.trace
+  let result ← (Cli.writeOver "review" tg true read (← Receipt.review read "R" none)).toBaseIO
+  check "notices refusal: a review never replaces a trace changed since it was read"
+    ((match result with
+      | .error e => count (toString e) "changed while fvtrace review ran" == 1
+      | .ok _ => false) && (← IO.FS.readFile f.trace) == edited)
   for mode in ["pin", "verify"] do
     let value := f.setCommand f.pinned [s!"put:{f.trace}", "exit:7"]
     write f.trace value
@@ -634,6 +672,7 @@ def tests : TestM Unit := do
   area "notices-surfaces" surfaceTests
   area "notices-domain" domainTests
   area "notices-log" logTests
+  area "notices-cut-log" cutLogTests
   area "notices-fresh" freshTests
   area "notices-duplicate" duplicateTests
   area "notices-refusal" refusalTests

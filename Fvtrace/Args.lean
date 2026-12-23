@@ -2,7 +2,8 @@
 # Command-line options
 
 `fvtrace <command> [positional…] [--flag [value]]…`. Each command declares its flags; an unknown
-flag, a missing value or a wrong positional count is a usage error (exit 2).
+flag, a missing value, a missing or extra argument or two flags that exclude each other = a usage
+error (exit 2), refused before the command reads anything.
 -/
 
 namespace Fvtrace.Args
@@ -12,7 +13,10 @@ structure Spec where
   valued : List String := []
   /-- Flags without a value (`--json`). -/
   switches : List String := []
-  positional : List Nat := [0]
+  /-- What each positional argument is (`CLAIM`), in order; all are required. -/
+  positional : List String := []
+  /-- Pairs of flags of which a command takes one. -/
+  exclusive : List (String × String) := []
 
 structure Parsed where
   positional : List String := []
@@ -27,11 +31,15 @@ def parse (spec : Spec) (args : List String) : Except String Parsed :=
 where
   go : List String → Parsed → Except String Parsed
     | [], p =>
-      if spec.positional.contains p.positional.length then
-        .ok { p with positional := p.positional.reverse }
-      else
-        let counts := " or ".intercalate (spec.positional.map toString)
-        .error s!"expected {counts} arguments, got {p.positional.length}"
+      let given := fun f => p.has f || (p.value? f).isSome
+      let positional := p.positional.reverse
+      if let missing :: _ := spec.positional.drop positional.length then
+        .error s!"{missing} is missing"
+      else if let extra :: _ := positional.drop spec.positional.length then
+        .error s!"unexpected argument \"{extra}\""
+      else if let some (a, b) := spec.exclusive.find? fun (a, b) => given a && given b then
+        .error s!"give {a} or {b}, not both"
+      else .ok { p with positional }
     | a :: rest, p =>
       if a.startsWith "--" then
         if spec.switches.contains a then
@@ -40,7 +48,9 @@ where
         else if spec.valued.contains a then
           match rest with
           | v :: rest' =>
-            if p.values.any (·.1 == a) then .error s!"{a} given twice"
+            -- An option of the command here = the value left out.
+            if (spec.valued ++ spec.switches).contains v then .error s!"{a} needs a value"
+            else if p.values.any (·.1 == a) then .error s!"{a} given twice"
             else go rest' { p with values := (a, v) :: p.values }
           | [] => .error s!"{a} needs a value"
         else .error s!"unknown option {a}"

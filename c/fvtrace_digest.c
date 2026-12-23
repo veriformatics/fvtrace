@@ -3,11 +3,11 @@
 // function takes no world argument (Lean 4.37's generated C passes none); gate stage `c-abi` holds
 // each definition to the declaration that generated C calls it by.
 #include <lean/lean.h>
-#include <string.h>
+#include <stdatomic.h>
 
 #include "Hacl_Hash_SHA2.h"
 
-static lean_external_class *sha256_class = NULL;
+static _Atomic(lean_external_class *) sha256_class = NULL;
 
 static void sha256_finalize(void *state) {
   Hacl_Hash_SHA2_free_256((Hacl_Hash_SHA2_state_t_256 *)state);
@@ -18,11 +18,13 @@ static void sha256_foreach(void *state, b_lean_obj_arg f) {
   (void)f;
 }
 
+// Made at the first use, on whichever thread: two at once each register one, the first to store its
+// own wins (the runtime keeps both until exit).
 static lean_external_class *sha256_get_class(void) {
-  if (sha256_class == NULL) {
-    sha256_class = lean_register_external_class(sha256_finalize, sha256_foreach);
-  }
-  return sha256_class;
+  lean_external_class *known = atomic_load(&sha256_class);
+  if (known != NULL) return known;
+  lean_external_class *made = lean_register_external_class(sha256_finalize, sha256_foreach);
+  return atomic_compare_exchange_strong(&sha256_class, &known, made) ? made : known;
 }
 
 // Fvtrace.Digest.Sha256.new : IO Sha256

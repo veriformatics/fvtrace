@@ -5,8 +5,8 @@ import Fvtrace.Model
 # Trace encoding
 
 Typed trace → JSON value in the schema's field order (`.agent/contracts/kernel.md` G-codec:
-`decode (encode t) = t`). Absent options + empty optional lists + `latent = false` are omitted,
-which decodes back to the same defaults.
+`decode (encode t) = t`). Absent options, empty optional lists, an empty `failure`, `latent = false`
++ `restates = false` are omitted, which decodes back to the same defaults.
 -/
 
 namespace Fvtrace.Encode

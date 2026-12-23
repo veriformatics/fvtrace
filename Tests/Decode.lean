@@ -66,6 +66,17 @@ def tests : TestM Unit := do
     [("invalid-text", "/facts/0/text")]
   expectErrors "decode: newline allowed in text"
     (doc (factOk.replace "The effect is positive." "line one\\nline two") claimOk "") []
+  -- A message prints the start of a long value, not a 16 MiB line.
+  let long := "C" ++ "".pushn '1' 99
+  for (name, input) in [("an id", doc factOk (claimOk.replace "\"C1\"" s!"\"{long}\"") ""),
+      ("a status", doc (factOk.replace "open" long) claimOk ""),
+      ("a field", doc (factOk.replace "\"open\"" s!"\"open\", \"{long}\": 1") claimOk "")] do
+    let messages : List String := match decodeTrace input with
+      | .ok _ => []
+      | .error ds => ds.toList.map fun d => d.message
+    check s!"decode: a message names {name} of 100 characters by its first 64"
+      (messages.length == 1 && messages.all fun (m : String) =>
+        count m ("\"C" ++ "".pushn '1' 63 ++ "…\"") == 1 && m.length < 400) s!"{messages}"
   expectErrors "decode: id too long"
     (doc factOk (claimOk.replace "\"C1\"" ("\"C" ++ "".pushn '1' 64 ++ "\"")) "")
     [("invalid-id", "/claims/0/id")]

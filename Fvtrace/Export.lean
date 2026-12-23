@@ -211,10 +211,8 @@ def copyFile (src dest : System.FilePath) : IO Unit := do
     let chunk ← i.read 1048576
     if chunk.isEmpty then break
     o.write chunk
-
-/-- `inner` lies inside `outer` (both real paths). -/
-def within (outer inner : System.FilePath) : Bool :=
-  outer.components.isPrefixOf inner.components
+  -- The close reports no error: a full disk would cut the copy unnoticed.
+  o.flush
 
 /-- Copies the trace + every artifact its evidence names into `dir`: `dir/trace.json`,
 `dir/project/<path>`, `dir/README.txt`. Returns the artifacts it could not copy. -/
@@ -236,8 +234,8 @@ def writeBundle (t : Trace) (project dir : System.FilePath) : IO (List String) :
       if let some parent := dest.parent then IO.FS.createDirAll parent
       copyFile real dest
   IO.FS.createDirAll (dir / "project")
-  IO.FS.writeFile (dir / "trace.json") body
-  IO.FS.writeFile (dir / "README.txt") <|
+  Store.writeText (dir / "trace.json") body
+  Store.writeText (dir / "README.txt") <|
     "This bundle holds an fvTrace trace and copies of the evidence files that it names.\n" ++
     "To see its claims, install fvtrace, then run this command in the folder `project`:\n\n" ++
     "    fvtrace serve --trace ../trace.json\n\n" ++

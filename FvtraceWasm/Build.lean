@@ -100,6 +100,13 @@ def verified (marker dir : FilePath) (stamp : String) : IO Bool := do
   unless ← dir.isDir do return false
   return (← IO.FS.readFile marker) == stamp
 
+/-- `IO.FS.writeFile` leaves the last block to the handle's close, whose error nobody sees (a full
+disk cuts the file unnoticed): the flush reports it. -/
+def writeText (path : FilePath) (text : String) : IO Unit := do
+  let h ← IO.FS.Handle.mk path .write
+  h.putStr text
+  h.flush
+
 /-- Empties `dir` for a fresh fetch; its marker goes first, so a failure midway leaves no marker
 that vouches for a half-written folder. -/
 def replaceDir (dir marker : FilePath) : IO Unit := do
@@ -155,7 +162,7 @@ def emsdk (cfg : Config) (e : Lock.Entry) : IO FilePath := do
   let install := dir / "install"
   if ← verified marker dir e.sha256 then
     -- Written on reuse too: a config naming absolute paths breaks once the cache moves.
-    IO.FS.writeFile (dir / ".emscripten") emscriptenConfig
+    writeText (dir / ".emscripten") emscriptenConfig
     return install
   replaceDir dir marker
   let name := (e.url.splitOn "/").getLast?.getD "archive"
@@ -180,8 +187,8 @@ def emsdk (cfg : Config) (e : Lock.Entry) : IO FilePath := do
       "import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])",
       archive.toString, dir.toString]
   else discard <| run "tar" #["-xf", archive.toString, "-C", dir.toString]
-  IO.FS.writeFile (dir / ".emscripten") emscriptenConfig
-  IO.FS.writeFile marker e.sha256
+  writeText (dir / ".emscripten") emscriptenConfig
+  writeText marker e.sha256
   return install
 
 /-- A sparse checkout of `paths` (folders end in `/`) at the pinned commit, verified by its
@@ -213,7 +220,7 @@ def gitTree (cfg : Config) (e : Lock.Entry) (paths : List String)
   unless digest == e.sha256 do
     fail s!"{e.name}: manifest sha256 {digest}, but tools/wasm.lock pins {e.sha256}"
   if let some p := patch then discard <| git #["apply", p.toString]
-  IO.FS.writeFile marker stamp
+  writeText marker stamp
   return dir
 
 /-- The libuv tag Lean's CMake builds for Emscripten (`GIT_TAG` after libuv's repository). -/
@@ -239,15 +246,15 @@ def headers (cfg : Config) (version : String) : IO FilePath := do
   let dir := cfg.cache / s!"include-{cfg.githash}"
   IO.FS.createDirAll (dir / "lean")
   let v := (version.splitOn ".").toArray
-  IO.FS.writeFile (dir / "lean" / "config.h")
+  writeText (dir / "lean" / "config.h")
     "#pragma once\n#include <lean/version.h>\n#define LEAN_IS_STAGE0 0\n"
-  IO.FS.writeFile (dir / "lean" / "version.h") <|
+  writeText (dir / "lean" / "version.h") <|
     s!"#pragma once\n#define LEAN_VERSION_MAJOR {v.getD 0 "0"}\n" ++
     s!"#define LEAN_VERSION_MINOR {v.getD 1 "0"}\n#define LEAN_VERSION_PATCH {v.getD 2 "0"}\n" ++
     "#define LEAN_VERSION_IS_RELEASE 1\n#define LEAN_SPECIAL_VERSION_DESC \"\"\n" ++
     s!"#define LEAN_VERSION_STRING \"{version}\"\n" ++
     "#define LEAN_PLATFORM_TARGET \"wasm32-unknown-emscripten\"\n#define LEAN_MANUAL_ROOT \"\"\n"
-  IO.FS.writeFile (dir / "githash.h") s!"#pragma once\n#define LEAN_GITHASH \"{cfg.githash}\"\n"
+  writeText (dir / "githash.h") s!"#pragma once\n#define LEAN_GITHASH \"{cfg.githash}\"\n"
   return dir
 
 /-- The C of every `Init` module, generated once per toolchain by its own compiler. -/
@@ -269,7 +276,7 @@ def initC (cfg : Config) : IO (Array FilePath) := do
     if let some parent := out.parent then IO.FS.createDirAll parent
     writeAtomic out fun tmp => discard <| run cfg.lean.toString
       #["-R", cfg.leanSrc.toString, "-c", tmp.toString, f.toString]
-  IO.FS.writeFile done s!"{mods.size}\n"
+  writeText done s!"{mods.size}\n"
   return mods.map outOf
 
 /-! ## Compile + link -/
@@ -312,7 +319,7 @@ def link (cfg : Config) (t : Tools) (objs : Array FilePath) (wasm : FilePath) : 
   -- Removed once the link ends: a failed link's list (a probe's bridge) left beside the cached
   -- engine would let a manual relink build an engine without the Lean closure.
   cleanupOnError rsp do
-    IO.FS.writeFile rsp <| String.join <| objs.toList.map fun o =>
+    writeText rsp <| String.join <| objs.toList.map fun o =>
       "\"" ++ ((slashed o).replace "\\" "\\\\").replace "\"" "\\\"" ++ "\"\n"
     let out ← runOut t.python (#[slashed t.emxx, "-O2", "-fwasm-exceptions", s!"@{slashed rsp}",
         "-o", slashed wasm, "-sSTANDALONE_WASM", "--no-entry", "-sALLOW_MEMORY_GROWTH=1",
@@ -356,7 +363,7 @@ def licenses (cfg : Config) (install : FilePath) : IO Unit := do
   for (title, f) in parts do
     unless ← f.pathExists do fail s!"no license text for {title} at {f}"
     text := text ++ s!"\x0c{title}\n{blankTrimmed (← IO.FS.readFile f)}\n"
-  writeAtomic (cfg.out.withFileName "licenses.txt") (IO.FS.writeFile · text)
+  writeAtomic (cfg.out.withFileName "licenses.txt") (writeText · text)
 
 def build (input : Config) : IO Unit := do
   -- Absolute paths: compiles run inside the cache folder.

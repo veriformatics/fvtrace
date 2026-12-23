@@ -36,7 +36,7 @@ def tests : TestM Unit := do
       count Fvtrace.Cli.usage (String.join (c.block.map (· ++ "\n"))) != 1).length 0
   let (rc, out, err) ← capture (Fvtrace.Cli.run ["claims", "--question", "Q", "--help"])
   check "cli: claims --help prints its usage + the shared options, rc 0"
-    (rc == 0 && err.isEmpty && out.startsWith "usage: fvtrace claims [--question Q]\n" &&
+    (rc == 0 && err.isEmpty && out.startsWith "usage: fvtrace claims [--question Q | --json]\n" &&
       count out "--project DIR" == 1 && count out "--whatif FACT=STATUS" == 1) out
   let (rc, out, _) ← capture (Fvtrace.Cli.run ["schema", "-h"])
   check "cli: schema -h prints its usage alone (no project options), rc 0"
@@ -54,6 +54,25 @@ def tests : TestM Unit := do
     check s!"cli: {cmd} refuses the claims-only --question option"
       (rc == 2 && out.isEmpty && err.startsWith "fvtrace: unknown option --question\n") err
 
+/-- Two flags that a command refuses together read as a choice (`|`) in its synopsis; the refusal
+comes before the command reads anything, a project or trace that does not exist included. -/
+def exclusiveTests : TestM Unit := do
+  for (cmd, spec) in [("claims", Fvtrace.Cli.claimsSpec), ("eval", Fvtrace.Cli.evalOnlySpec),
+      ("skills", Fvtrace.Cli.skillsSpec)] do
+    check s!"cli: {cmd} has flags that exclude each other" (!spec.exclusive.isEmpty)
+    for (a, b) in spec.exclusive do
+      let line := (((Fvtrace.Cli.commandUsage cmd).getD "").splitOn "\n").headD ""
+      let between := (((line.splitOn a).getD 1 "").splitOn b).headD ""
+      check s!"cli: {cmd}'s synopsis offers {a} or {b}"
+        (count line b == 1 && count between " | " == 1 && count between "]" == 0) line
+      let value := fun (f : String) => if spec.valued.contains f then [f, "x"] else [f]
+      let words := (if cmd == "skills" then ["skills", "install"] else [cmd]) ++ value a ++ value b
+      let (rc, out, err) ← capture (Fvtrace.Cli.runIn { home := "absent", cwd := "." } <|
+        words ++ if spec.valued.contains "--trace" then ["--trace", "absent.json"] else [])
+      check s!"cli: {cmd} refuses {a} with {b} before it reads anything"
+        (rc == 2 && out.isEmpty &&
+          err == s!"fvtrace: give {a} or {b}, not both\n{Fvtrace.Cli.helpPointer cmd}\n") err
+
 /-- `serve`'s bind address: loopback by default, a concrete `--host`, wildcards refused. -/
 def bindTests : TestM Unit := do
   let v4 := fun (h : Option String) (want : Std.Net.IPv4Addr) (name : String) =>
@@ -64,8 +83,14 @@ def bindTests : TestM Unit := do
     "127.0.0.1")
   check "serve: --host takes a concrete IPv4 address"
     (v4 (some "192.168.1.5") (Std.Net.IPv4Addr.ofParts 192 168 1 5) "192.168.1.5")
-  check "serve: --host takes a concrete IPv6 address" (match Fvtrace.Cli.bindAddress
-    (some "fe80::1") 8642 with | .ok (.v6 _, n) => n == "[fe80::1]" | _ => false)
+  -- The name = the address as a browser writes it (WHATWG URL Standard; each expected value =
+  -- `new URL("http://[…]/").hostname` in Node).
+  for (typed, name) in [("fe80::1", "[fe80::1]"), ("0:0:0:0:0:0:0:1", "[::1]"),
+      ("2001:DB8:0:0:1:0:0:1", "[2001:db8::1:0:0:1]"), ("1:0:0:2:0:0:0:3", "[1:0:0:2::3]"),
+      ("1:0:2:3:4:5:6:7", "[1:0:2:3:4:5:6:7]"), ("fe80:0:0:0:0:0:0:0", "[fe80::]"),
+      ("::ffff:1.2.3.4", "[::ffff:102:304]")] do
+    checkEq s!"serve: --host {typed} is named as browsers write it"
+      (match Fvtrace.Cli.bindAddress (some typed) 8642 with | .ok (.v6 _, n) => n | _ => "") name
   check "serve: the IPv4 wildcard is refused"
     ((Fvtrace.Cli.bindAddress (some "0.0.0.0") 8642).toOption.isNone)
   check "serve: the IPv6 wildcard is refused"

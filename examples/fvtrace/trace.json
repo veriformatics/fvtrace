@@ -433,7 +433,7 @@
           },
           {
             "path": "c/fvtrace_digest.c",
-            "sha256": "517613d8d3233308e99cad14846bcde287f904dcec08f80e4c7f3d887d947882",
+            "sha256": "570ce3f9ec5a16c8e0937b5ce61829b2d9818e59dcf1003cc3b8dc66eb5a8473",
             "role": "FFI shim"
           }
         ],
@@ -480,7 +480,7 @@
         "artifacts": [
           {
             "path": "Fvtrace/Receipt.lean",
-            "sha256": "a5df3a68c1d219fb1384b6888e6b79bbed4201fc0eb74d94f51b69e36f0370b7",
+            "sha256": "c9cc512c5716e525b5f3b6c572883608e2e8546bbeff1366366adddd3f85cbf7",
             "role": "code"
           },
           {
@@ -490,7 +490,7 @@
           },
           {
             "path": "Tests/Receipt.lean",
-            "sha256": "d6ea5acd71ee768ad01e88686832acacf5fd5456fa0cd7d10e40a33d622b0185",
+            "sha256": "63639630336c435622fe77ab8f81d9a50b85f78c5a86dc0ede05003eb0e90cb4",
             "role": "tests"
           }
         ],

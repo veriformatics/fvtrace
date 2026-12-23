@@ -140,6 +140,13 @@ def childOf (dir : System.FilePath) (name : String) : System.FilePath :=
   if System.FilePath.pathSeparators.any (dir.toString.endsWith ·.toString) then dir.toString ++ name
   else dir / name
 
+/-- `inner` lies in the folder `outer`, or is that folder (both real paths). A root alone (`/`,
+`C:\`) ends in an empty component, which no path below it repeats. -/
+def within (outer inner : System.FilePath) : Bool :=
+  let folder := outer.components
+  let folder := if folder.getLast? == some "" then folder.dropLast else folder
+  folder.isPrefixOf inner.components
+
 /-- `path` (present or a dangling link) is a link: its real path is not its folder's real path +
 its name. Lean 4.35's `symlinkMetadata` follows links on Windows (it is `metadata` there), so the
 test goes through real paths. -/
@@ -166,20 +173,32 @@ def keyOf (p : System.FilePath) : IO System.FilePath := do
     return if named.normalize != real.normalize then named else real
   | _, _ => return real
 
-/-- The project recorded beside a trace in the data folder, if `file` is one. -/
+/-- The project recorded beside a trace in the data folder: `none` = `file` is no such trace. A
+record that names no folder is an error: another folder's files would then answer for the trace's
+evidence. -/
 def recordedProject (env : Env) (file : System.FilePath) :
-    IO (Option (System.FilePath × System.FilePath)) := do
-  try
-    let some dir := file.parent | return none
-    let some above := (← IO.FS.realPath dir).parent | return none
-    unless above == (← IO.FS.realPath env.home) do return none
-    match Json.parse (← IO.FS.readBinFile (projectFile dir)) with
-    | .ok (.obj [("path", .str p)]) =>
-      let p : System.FilePath := p
-      unless ← p.isDir do return none
-      return some (← IO.FS.realPath p, ← keyOf p)
-    | _ => return none
-  catch _ => return none
+    IO (Except String (Option (System.FilePath × System.FilePath))) := do
+  let some dir := file.parent | return .ok none
+  let inHome ← try pure ((← IO.FS.realPath dir).parent == some (← IO.FS.realPath env.home))
+    catch _ => pure false
+  unless inHome do return .ok none
+  let record := projectFile dir
+  unless ← pathPresent record do return .ok none
+  let .ok (.obj [("path", .str p)]) := Json.parse (← IO.FS.readBinFile record)
+    | return .error s!"{record} does not name the project folder of {file}; give --project DIR"
+  let p : System.FilePath := p
+  unless ← p.isDir do
+    return .error s!"no folder {p}, the project folder of {file}; restore it, or give --project DIR"
+  return .ok (some (← IO.FS.realPath p, ← keyOf p))
+
+/-- The file of fvTrace's own in the project's entry that `trace` names, directly or through a link:
+reading it as a trace, a command would then write its digests or its log over that trace. -/
+def Target.ownFile (t : Target) : IO (Option System.FilePath) := do
+  let real := fun (p : System.FilePath) => do try IO.FS.realPath p catch _ => pure p
+  let trace ← real t.trace
+  for p in [t.cacheFile, t.logFile, projectFile t.entry] do
+    if (← real p) == trace then return some p
+  return none
 
 /-- Project = `--project DIR`, else the project recorded beside a data-folder `--trace`, else the
 current folder. Trace = `--trace FILE`, else the project's trace in the data folder. -/
@@ -192,7 +211,9 @@ def resolve (env : Env) (project trace : Option String) : IO (Except String Targ
     | none => pure none
   let file := trace.map (absolute env.cwd)
   let recorded ← match given, file with
-    | none, some f => recordedProject env f
+    | none, some f => match ← recordedProject env f with
+      | .ok r => pure r
+      | .error m => return .error m
     | _, _ => pure none
   let (root, key) ← match given <|> recorded with
     | some r => pure r
@@ -200,8 +221,12 @@ def resolve (env : Env) (project trace : Option String) : IO (Except String Targ
       let real ← IO.FS.realPath env.cwd
       pure (real, ← match env.logical with | some l => keyOf l | none => pure real)
   let entry := env.home / (← entryName key)
-  return .ok { trace := file.getD (entry / "trace.json"), project := root, key, entry,
-               own := env.own }
+  let target : Target := { trace := file.getD (entry / "trace.json"), project := root, key, entry,
+                           own := env.own }
+  if let some p ← target.ownFile then
+    return .error s!"{p} is a file that fvtrace keeps for this project, not a trace; give another \
+      --trace"
+  return .ok target
 
 /-- Deletes `dir` and everything in it, removing each link itself instead of entering it (Lean
 4.35's `removeDirAll` enters a link to a folder on Windows and deletes what it points at). -/

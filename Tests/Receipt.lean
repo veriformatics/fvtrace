@@ -33,6 +33,17 @@ def tests : TestM Unit := do
     let cache ← IO.mkRef ({} : Receipt.Cache)
     let (pinned, problems) ← Receipt.pin t root cache
     checkEq "receipt: pin reports no problem" problems []
+    -- The file system's root is a project folder too: its files lie in it.
+    let path := (((← IO.FS.realPath root) / "proofs" / "Contrast.lean").toString.drop 1).toString
+    unless System.Platform.isWindows do
+      let deep := mapFact pinned "O1" fun f => { f with evidence := some (evidenceFor path) }
+      let (deep, problems) ← Receipt.pin deep "/" cache
+      checkEq "receipt: a project at / keeps its artifacts"
+        (problems.filter (·.startsWith "O1"), ← reasonsOf deep "/" "O1") ([], [])
+    checkEq "receipt: a folder holds itself + what lies below it, no namesake beside it"
+      ([("/", "/a"), ("/", "/"), ("/a", "/a"), ("/a", "/a/b"), ("/a", "/ab"), ("/a/b", "/a"),
+        ("/a", "/")].map fun (outer, inner) => Store.within outer inner)
+      [true, true, true, true, false, false, false]
     let contrastSha ← Digest.ofFile (root / "proofs" / "Contrast.lean")
     checkEq "receipt: pin records the artifact digest"
       (((pinned.fact? "O1").bind (·.evidence)).map (·.artifacts.map (·.sha256)))

@@ -105,6 +105,26 @@ if [[ "$(uname -s)" == Linux ]]; then
         expect "check on a $f rc" 2 $?
         [[ "$out" == *"not a regular file"* ]] || expect "check names the $f" "not a regular file" "$out"
     done
+    # Output that nothing takes is an error: a full disk (/dev/full), a file-size limit that cuts the
+    # last block of a bundle's trace. The limit's signal is ignored, so the write itself fails.
+    for args in --version "check --json"; do
+        # shellcheck disable=SC2086 # each word = one argument
+        out="$(fv FVTRACE_HOME="$tmp/fv" "$bin" $args 2>&1 >/dev/full)"
+        expect "$args into a full disk rc" 2 $?
+        [[ "$out" == fvtrace:\ *"no space left"* ]] || expect "$args names the full disk" "no space left" "$out"
+    done
+    (trap '' XFSZ && ulimit -f 4 && fv FVTRACE_HOME="$tmp/fv" "$bin" export --bundle "$tmp/cut") \
+        >/dev/null 2>&1
+    expect "a bundle cut by a full disk rc" 2 $?
+    # A replay is announced before it runs: its command reads the announcement in the output.
+    for json in "" --json; do
+        jq --arg f "$tmp/said" '(.facts[] | select(.id == "O1").evidence).replay =
+            {command: ["grep", "-c", "O1: running grep", $f]}' "$trace" >"$tmp/said.json"
+        # shellcheck disable=SC2086 # empty = no argument
+        fv FVTRACE_HOME="$tmp/fv" "$bin" verify --run $json --trace "$tmp/said.json" >"$tmp/said" 2>&1
+        [[ "$(<"$tmp/said")" == *"output not pinned"* ]] ||
+            expect "verify --run $json announces a replay before it runs" "grep exits 0" "$(<"$tmp/said")"
+    done
     truncate -s 64G "$tmp/huge.json"
     out="$(fv FVTRACE_HOME="$tmp/fv" timeout 20 "$bin" check --trace "$tmp/huge.json" 2>&1)"
     expect "check on a 64 GiB trace rc" 1 $?

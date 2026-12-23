@@ -5,6 +5,7 @@ import Fvtrace.Encode
 import Fvtrace.Json
 import Fvtrace.Lookups
 import Fvtrace.Receipt.Basic
+import Fvtrace.Store
 
 /-!
 # Receipts + review record (contract § Receipts, § Review)
@@ -71,8 +72,7 @@ def resolve (root : System.FilePath) (rel : String) : IO (Except String System.F
   -- A dangling link can read as present (Windows); it has no real path.
   let real ← try IO.FS.realPath p catch _ => return .error s!"missing {rel}"
   let rootReal ← IO.FS.realPath root
-  unless rootReal.components.isPrefixOf real.components && real.components != rootReal.components do
-    return .error s!"outside {rel}"
+  unless Store.within rootReal real && real != rootReal do return .error s!"outside {rel}"
   unless (← real.metadata).type == .file do return .error s!"not a file {rel}"
   return .ok real
 
@@ -111,7 +111,7 @@ def Cache.load (file : System.FilePath) : IO Cache := do
 
 def Cache.save (c : Cache) (file : System.FilePath) : IO Unit := do
   if let some dir := file.parent then IO.FS.createDirAll dir
-  IO.FS.writeFile file (Cache.toJson c).canonical
+  Store.writeText file (Cache.toJson c).canonical
 
 /-! ## Binding -/
 

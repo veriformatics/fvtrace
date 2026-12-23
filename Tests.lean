@@ -29,7 +29,7 @@ credit). -/
 def pure : TestM Unit := do
   area "cli" do
     Tests.Cli.tests; Tests.Cli.skillTests; Tests.Cli.bindTests; Tests.Cli.readTests
-    Tests.Cli.groupTests
+    Tests.Cli.groupTests; Tests.Cli.exclusiveTests
   area "json" do Tests.Json.tests; Tests.Json.propertyTests; Tests.Json.diagnosticTests
   area "decode" do
     Tests.Decode.tests; Tests.Decode.sizeTests; Tests.Decode.outcomeOrderTests
@@ -61,7 +61,7 @@ def native : TestM Unit := do
   area "receipt" Tests.Receipt.tests
   area "cli-store" do
     Tests.CliStore.tests; Tests.CliStore.referenceTests; Tests.CliStore.cacheTests
-    Tests.CliStore.linkTests
+    Tests.CliStore.linkTests; Tests.CliStore.ownFileTests; Tests.CliStore.recordTests
     Tests.CliStore.filesystemTests; Tests.CliStore.labelTests; Tests.Cli.sizeCapTests
   area "server-native" do Tests.Server.nativeTests; Tests.Server.answerTests
   area "export-native" do Tests.Export.nativeTests; Tests.Export.bundleSizeTests

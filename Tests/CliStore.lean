@@ -56,14 +56,27 @@ def labelTests : TestM Unit := do
     check "cli: plan and claims keep the prospective creator and every engine qualifier"
       (rc == 0 && planned.startsWith (label ++ "\n") && count claimed label == 1)
       (planned ++ claimed)
-    for extra in [[], ["--json"]] do
-      let (rc, out, err) ← run (["claims", "--question", "NOPE"] ++ extra)
-      check "cli: an unknown question is named as a usage error on every output form"
-        (rc == 2 && out.isEmpty && err.startsWith "fvtrace: no question \"NOPE\"\n") err
-    let (rc, out, err) ← run ["claims", "--question", "Q1", "--json"]
-    check "cli: a question filter cannot be silently ignored by a JSON projection"
-      (rc == 2 && out.isEmpty &&
-        err.startsWith "fvtrace: give --question or --json, not both\n") err
+    let (rc, out, err) ← run ["claims", "--question", "NOPE"]
+    check "cli: an unknown question is named as a usage error"
+      (rc == 2 && out.isEmpty && err.startsWith "fvtrace: no question \"NOPE\"\n") err
+    let (rc, out, err) ← run ["plan"]
+    check "cli: plan without its claim says what is missing"
+      (rc == 2 && out.isEmpty && err.startsWith "fvtrace: CLAIM is missing\n") err
+    let before ← IO.FS.readFile file
+    let (rc, _, err) ← run ["review", "--reviewer", "--note", "x"]
+    check "cli: an option name is no reviewer; nothing is signed"
+      (rc == 2 && err.startsWith "fvtrace: --reviewer needs a value\n" &&
+        (← IO.FS.readFile file) == before) err
+    -- A second question with a claim of its own: each filter shows its question alone.
+    Cli.writeTrace file { fixture with
+      questions := fixture.questions ++ [{ id := "Q2", title := "Second", text := "And then?" }],
+      claims := fixture.claims.map fun c =>
+        if c.id == "C1" then { c with question := "Q2" } else c }
+    for (asked, mine, others) in [("Q1", "C2", ["Q2 ", " C1 "]), ("Q2", "C1", ["Q1 ", " C2 "])] do
+      let (rc, out, err) ← run ["claims", "--question", asked]
+      check s!"cli: --question {asked} shows that question alone"
+        (rc == 0 && err.isEmpty && out.startsWith s!"{asked} " &&
+          count out s!" {mine} " == 1 && others.all (count out · == 0)) out
 
 /-- kernel.md V-cli: each `--json` projection = exactly its spelled members, each the envelope's
 (the expected side never goes through `Cli.project` or `Cli.projectionKeys`). -/
@@ -218,8 +231,6 @@ def tests : TestM Unit := do
       (count out "      gaps: O2, EN2; assumes: O3\n" == 1) out
     check "cli: a conditional claim's premises sit in its sentence alone (C2's line alone)"
       (count out "assumes: O3" == 1) out
-    let (_, out, _) ← run ["claims", "--question", "Z9"]
-    check "cli: --question shows that question alone" (count out "Q1 " == 0) out
     let latentPath := (dir / "latent.json").toString
     Cli.writeTrace latentPath { pinned with claims := pinned.claims.map fun c =>
       if c.id == "C1" then { c with latent := true } else c }
@@ -465,6 +476,63 @@ def linkTests : TestM Unit := do
       let (_, b, _) ← run env ["path", "--project", "/usr/."]
       checkEq "store: a folder under the root keys on its real path" a b
       check "store: a folder under the root is no link" !(← Store.isLink top)
+
+/-- A trace named at a file of fvTrace's own (its digest cache, its log, its project record), or
+through a link to one, is refused before a command writes that file. -/
+def ownFileTests : TestM Unit := do
+  let fixture ← fixture
+  IO.FS.withTempDir fun dir => do
+    let proj := dir / "proj"
+    IO.FS.createDirAll proj
+    let env : Store.Env := { home := dir / "home", cwd := proj }
+    let run := fun (args : List String) => capture (Cli.runIn env args)
+    let _ ← run ["init"]
+    let (_, pathOut, _) ← run ["path"]
+    let entry := (System.FilePath.mk (line pathOut)).parent.get!
+    let body := (Encode.trace fixture).pretty
+    for name in ["cache.json", "replays.log", "project.json"] do
+      let own := entry / name
+      let kept ← if ← own.pathExists then some <$> IO.FS.readFile own else pure none
+      IO.FS.writeFile own body
+      let alias := dir / s!"alias-{name}"
+      let linked ← symlink own alias
+      check "store: a link to fvTrace's own file can be made" linked
+      for named in [own, alias] do
+        for args in [["eval"], ["check"], ["pin", "--replay"], ["verify", "--run"]] do
+          let (rc, _, err) ← run (args ++ ["--trace", named.toString, "--project", proj.toString])
+          check s!"store: {args} refuses {named.fileName.getD ""} as a trace, its bytes kept"
+            (rc == 2 && (← IO.FS.readFile own) == body &&
+              count err "is a file that fvtrace keeps for this project, not a trace" == 1) err
+      unlink alias
+      if let some text := kept then IO.FS.writeFile own text else IO.FS.removeFile own
+
+/-- A data-folder trace whose record names no folder never falls back on the current one. -/
+def recordTests : TestM Unit := do
+  IO.FS.withTempDir fun dir => do
+    let env : Store.Env := { home := dir / "home", cwd := dir }
+    let run := fun (args : List String) => capture (Cli.runIn env args)
+    let proj := dir / "proj"
+    IO.FS.createDirAll proj
+    let _ ← run ["init", "--project", proj.toString]
+    let (_, pathOut, _) ← run ["path", "--project", proj.toString]
+    let trace := line pathOut
+    let real ← IO.FS.realPath proj
+    IO.FS.removeDir proj
+    let (rc, out, err) ← run ["check", "--trace", trace]
+    check "store: a trace whose project folder is gone is refused, naming the folder"
+      (rc == 2 && out.isEmpty && count err s!"no folder {real}, the project folder of" == 1) err
+    let (rc, out, _) ← run ["check", "--trace", trace, "--project", dir.toString]
+    check "store: --project stands in for the folder that is gone"
+      (rc == 0 && count out s!"project: {← IO.FS.realPath dir}" == 1) out
+    let record := (System.FilePath.mk trace).parent.get! / "project.json"
+    IO.FS.writeFile record "{}"
+    let (rc, _, err) ← run ["check", "--trace", trace]
+    check "store: a record that names no folder is refused"
+      (rc == 2 && count err "does not name the project folder of" == 1) err
+    IO.FS.removeFile record
+    let (rc, out, _) ← run ["check", "--trace", trace]
+    check "store: a trace without a record reads the current folder's project"
+      (rc == 0 && count out s!"project: {← IO.FS.realPath dir}" == 1) out
 
 /-- A data folder entry that cannot take the digest cache (another user's, read-only) answers as
 before. -/

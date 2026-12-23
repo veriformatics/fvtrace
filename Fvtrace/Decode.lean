@@ -36,25 +36,27 @@ abbrev Field (α : Type) := List String → Value → DecM (Option α)
 def isIdStart (c : Char) : Bool := c.isAlpha
 def isIdChar (c : Char) : Bool := c.isAlphanum || c == '_' || c == '.' || c == '-'
 
+-- The size decides before `toList` builds a list: a text can fill the whole 16 MiB trace (an id's +
+-- a date's characters have one byte each).
 def validId (s : String) : Bool :=
-  match s.toList with
-  | c :: cs => isIdStart c && cs.all isIdChar && s.length ≤ 64
-  | [] => false
+  s.utf8ByteSize ≤ 64 && match s.toList with
+    | c :: cs => isIdStart c && cs.all isIdChar
+    | [] => false
 
 def validText (s : String) : Bool :=
-  !s.toList.all Char.isWhitespace && s.all fun c => c == '\n' || c.toNat ≥ 32
+  !s.all Char.isWhitespace && s.all fun c => c == '\n' || c.toNat ≥ 32
 
 def validSha (s : String) : Bool :=
   s.length == 64 && s.all fun c => c.isDigit || ('a' ≤ c && c ≤ 'f')
 
 def validDate (s : String) : Bool :=
-  match s.toList with
-  | [y1, y2, y3, y4, '-', m1, m2, '-', d1, d2] =>
-    [y1, y2, y3, y4, m1, m2, d1, d2].all Char.isDigit &&
-      (let m := (String.ofList [m1, m2]).toNat!
-       let d := (String.ofList [d1, d2]).toNat!
-       1 ≤ m && m ≤ 12 && 1 ≤ d && d ≤ 31)
-  | _ => false
+  s.utf8ByteSize == 10 && match s.toList with
+    | [y1, y2, y3, y4, '-', m1, m2, '-', d1, d2] =>
+      [y1, y2, y3, y4, m1, m2, d1, d2].all Char.isDigit &&
+        (let m := (String.ofList [m1, m2]).toNat!
+         let d := (String.ofList [d1, d2]).toNat!
+         1 ≤ m && m ≤ 12 && 1 ≤ d && d ≤ 31)
+    | _ => false
 
 /-- A replay notice's reason (`kernel.md` § Model): `timeout` · `cannot start` · `output changed`
 · `exit N`, N the decimal of a nonzero exit code (`UInt32`), without a leading zero. -/
@@ -79,12 +81,18 @@ def checked (valid : String → Bool) (code : String) (message : String → Stri
       else do report code path (message s); pure none
     | none => pure none
 
+/-- A value in a message: its first 64 characters say which one it is. -/
+def quoted (s : String) : String :=
+  if s.utf8ByteSize ≤ 64 then s!"\"{s}\"" else s!"\"{s.take 64}…\""
+
 def text : Field String :=
-  checked validText "invalid-text" fun _ => "text must be non-empty and free of control characters"
+  checked validText "invalid-text" fun _ =>
+    "text must hold a character other than spaces and newlines, and no control character except \
+     newlines"
 
 def ident : Field String :=
   checked validId "invalid-id" fun s =>
-    s!"\"{s}\" is not an id (letter, then letters, digits, _ . -; ≤ 64)"
+    s!"{quoted s} is not an id (letter, then letters, digits, _ . -; ≤ 64)"
 
 def sha : Field String :=
   checked validSha "invalid-sha256" fun _ => "expected 64 lowercase hex digits"
@@ -102,7 +110,7 @@ def enum {α : Type} (all : List α) (name : α → String) : Field α := fun pa
     match all.find? (name · == s) with
     | some a => pure (some a)
     | none => do
-      report "invalid-enum" path s!"\"{s}\" is not one of {", ".intercalate (all.map name)}"
+      report "invalid-enum" path s!"{quoted s} is not one of {", ".intercalate (all.map name)}"
       pure none
   | none => pure none
 
@@ -124,7 +132,7 @@ def members (path : List String) (v : Value) (allowed : List String) :
   match v with
   | .obj kvs => do
     for (k, _) in kvs do
-      unless allowed.contains k do report "unknown-field" (path ++ [k]) s!"unknown field \"{k}\""
+      unless allowed.contains k do report "unknown-field" (path ++ [k]) s!"unknown field {quoted k}"
     pure (some kvs)
   | _ => do report "type" path "expected an object"; pure none
 

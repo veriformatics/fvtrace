@@ -67,7 +67,7 @@ def commands : List Command := [
     block := ["  review --reviewer NAME [--note TEXT]",
       "      Record that NAME reviewed the current content of the trace."] },
   { name := "claims",
-    block := ["  claims [--question Q]",
+    block := ["  claims [--question Q | --json]",
       "      Show what the analysis can and cannot claim, by question and verdict."],
     evaluates := true },
   { name := "gaps",
@@ -115,7 +115,7 @@ def commands : List Command := [
       "      Print the JSON Schema of the trace format."],
     project := false },
   { name := "skills",
-    block := ["  skills install [--agent claude|agents] [--dir DIR]",
+    block := ["  skills install [--agent claude|agents | --dir DIR]",
       "      Install the fvtrace skill for coding agents. Claude Code reads it from",
       "      ~/.claude/skills. Other agents read it from ~/.agents/skills. The command",
       "      installs it to both by default."],
@@ -146,8 +146,8 @@ def sharedText : String :=
   "gaps, experiments and plan accept --json for machine output.\n"
 
 def exitText : String :=
-  "Exit status: 0 = success, 1 = an invalid or failing trace, 2 = a usage or read\n" ++
-  "error.\n"
+  "Exit status: 0 = success, 1 = an invalid or failing trace, 2 = a usage error or a\n" ++
+  "file that fvtrace cannot read or write.\n"
 
 def usage : String :=
   "usage: fvtrace <command> [options]\n\n" ++ projectText ++ traceLine ++ "\nCommands:\n" ++
@@ -194,7 +194,7 @@ def diagJson (code path message : String) : Value :=
   .obj [("code", .str code), ("path", .str path), ("message", .str message)]
 
 /-- Writes `t` over the trace that `cmd` read as `read`, unless the file's content changed since
-(an edit while the replays ran wins: the file stays, rc 2). -/
+(another writer's edit, for example during the replays, wins: the file stays, rc 2). -/
 def writeOver (cmd : String) (tg : Store.Target) (explicit : Bool) (read t : Trace) : IO Unit := do
   let same ← match ← Session.read tg explicit with
     | .ok (.ok now) => pure (now == read)
@@ -233,17 +233,35 @@ def logEntry (tg : Store.Target) (trace : System.FilePath) (at_ run id : String)
      | .ok r => if r.stderrTail.isEmpty then [] else [("stderr", .str r.stderrTail)]
      | .error _ => []))
 
+/-- Whether `log` ends inside a line: a command that died while it wrote left it there, and the
+next entry would join it, both unreadable. Read under a shared lock of its own handle, before the
+writer's lock: on Windows an exclusive lock keeps this process's other handles out too. -/
+def endsMidLine (log : System.FilePath) : IO Bool := do
+  unless ← Store.pathPresent log do return false
+  let h ← IO.FS.Handle.mk log .read
+  h.lock (exclusive := false)
+  try
+    let mut last : UInt8 := 10
+    repeat
+      let chunk ← h.read 1048576
+      if chunk.isEmpty then break
+      last := chunk[chunk.size - 1]!
+    return last != 10
+  finally
+    h.unlock
+
 /-- Appends `entry` to the project's replay log, right after its run (an interrupted command
 keeps the events before it); `some why` = it could not. -/
 def appendLog (tg : Store.Target) (entry : Value) : IO (Option String) := do
   try
     tg.ensureEntry
+    let broken ← endsMidLine tg.logFile
     let h ← IO.FS.Handle.mk tg.logFile .append
     -- A line longer than the stream's buffer reaches the file in several writes, so commands
     -- appending at once would interleave them: one exclusive lock per line.
     h.lock
     try
-      h.putStrLn entry.canonical
+      h.putStr s!"{if broken then "\n" else ""}{entry.canonical}\n"
       h.flush
     finally
       h.unlock
@@ -338,12 +356,14 @@ def timeoutArg (p : Args.Parsed) (runs : Bool) (flag : String) : Except String (
       | some n => if n ≥ 1 then .ok (some n) else .error "--timeout is whole seconds, at least 1"
       | none => .error "--timeout is whole seconds, at least 1"
 
-/-- Runs one replay command, saying what runs (on stderr when stdout carries JSON) + why it
-failed with its stderr's tail. -/
+/-- Runs one replay command, saying first what runs (on stderr when stdout carries JSON; flushed, so
+a reader sees it while a long command runs) + why it failed with its stderr's tail. -/
 def runReplay (tg : Store.Target) (id : String) (r : Replay) (timeout : Option Nat)
     (note : String → IO Unit) (reasons : Except String Replay.Run → List String) :
     IO (Except String Replay.Run) := do
   note s!"  {id}: running {Replay.display r.command}"
+  (← IO.getStdout).flush
+  (← IO.getStderr).flush
   let res ← Replay.run tg.project r.command timeout
   if let .ok run := res then
     unless (reasons res).isEmpty || run.stderrTail.isEmpty do
@@ -505,7 +525,8 @@ def showLog (tg : Store.Target) (json : Bool) : IO UInt32 := do
   if json then
     -- Its real path, as the entries name theirs (`/var` is a link on macOS, `RUNNER~1` a short
     -- name on Windows).
-    let shown ← try pure ((← IO.FS.realPath tg.entry) / "replays.log") catch _ => pure file
+    let shown ← try IO.FS.realPath file catch _ =>
+      try pure ((← IO.FS.realPath tg.entry) / "replays.log") catch _ => pure file
     IO.print (Value.obj [("schema", .str "fvtrace.replays/1"), ("log", .str shown.toString),
       ("runs", .arr runs.toList)]).pretty
   else if entries == 0 && bad == 0 then say "No replay has run for this project yet."
@@ -543,7 +564,7 @@ def verify (env : Store.Env) (args : List String) : IO UInt32 := do
     for (id, r) in targets do
       let pinned := if r.output.isSome then "output pinned" else "output not pinned yet"
       note s!"  {id}: {Replay.display r.command} ({pinned}{noticeSuffix r.failed})"
-  let mut rows : Array (String × List (String × Value)) := #[]
+  let mut rows : Array (List (String × Value)) := #[]
   let mut results : Array (Option String × Replay.NoticeChange) := #[]
   let mut failed := 0
   let mut logFailed := false
@@ -567,20 +588,21 @@ def verify (env : Store.Env) (args : List String) : IO UInt32 := do
             writable, or set FVTRACE_HOME to another data folder."
       fields := fields ++ [("passed", .bool why.isEmpty), ("reasons", .arr (why.map .str))]
     else fields := fields ++ [("reasons", .arr [])]
-    if json then rows := rows.push (id, fields)
+    if json then rows := rows.push fields
   -- The notices are written once, after every run, and only when one changed.
   let after := Replay.withResults t results
   if after != t then writeOver "verify" tg (p.value? "--trace").isSome t after
   if runs && !targets.isEmpty then
     note s!"{targets.length - failed} of {targets.length} replay(s) passed."
   if json then
-    let notices := after.notices
-    let rowJson := fun ((id, fields) : String × List (String × Value)) =>
-      Value.obj (fields ++ match notices.lookup id with
+    -- One row per target, in their order; a result changes no target.
+    let rowJson := fun ((fields, _, r) : List (String × Value) × String × Replay) =>
+      Value.obj (fields ++ match r.failed with
         | some x => [("failed", .obj [("date", .str x.date), ("reason", .str x.reason)])]
         | none => [])
     IO.print (Value.obj [("schema", .str "fvtrace.verify/1"), ("trace", .str tg.trace.toString),
-      ("project", .str tg.project.toString), ("replays", .arr (rows.toList.map rowJson))]).pretty
+      ("project", .str tg.project.toString),
+      ("replays", .arr ((rows.toList.zip (Replay.targets after)).map rowJson))]).pretty
   return if logFailed then 2 else if failed == 0 then 0 else 1
 
 def review (env : Store.Env) (args : List String) : IO UInt32 := do
@@ -589,7 +611,7 @@ def review (env : Store.Env) (args : List String) : IO UInt32 := do
     | .error rc => return rc
   let some reviewer := p.value? "--reviewer" | return ← usageError "review needs --reviewer NAME"
   unless Decode.validText reviewer && (p.value? "--note").all Decode.validText do
-    return ← usageError "--reviewer and --note need non-empty text without control characters"
+    return ← usageError "--reviewer and --note need text, without control characters"
   let tg ← match ← target env p with
     | .ok t => pure t
     | .error rc => return rc
@@ -600,7 +622,7 @@ def review (env : Store.Env) (args : List String) : IO UInt32 := do
     complain s!"fvtrace: {tg.trace} is not well-formed; run fvtrace check before reviewing"
     return 1
   let reviewed ← Receipt.review t reviewer (p.value? "--note")
-  writeTrace tg.trace reviewed
+  writeOver "review" tg (p.value? "--trace").isSome t reviewed
   say s!"{tg.trace}: reviewed by {reviewer}"
   say "The review vouches that the claims and facts match the study, that each headline says no \
     more than its exact statement, and that the universal premises hold: honest records, working \
@@ -609,17 +631,20 @@ def review (env : Store.Env) (args : List String) : IO UInt32 := do
 
 /-! ## Evaluation commands -/
 
-def evalSpec (positional : Nat) : Args.Spec :=
-  { valued := located ++ ["--whatif", "--action"], switches := ["--json", "--cached"],
-    positional := [positional] }
+def evalSpec : Args.Spec :=
+  { valued := located ++ ["--whatif", "--action"], switches := ["--json", "--cached"] }
 
 def claimsSpec : Args.Spec :=
-  { evalSpec 0 with valued := (evalSpec 0).valued ++ ["--question"] }
+  { evalSpec with valued := evalSpec.valued ++ ["--question"],
+                  exclusive := [("--question", "--json")] }
+
+def planSpec : Args.Spec := { evalSpec with positional := ["CLAIM"] }
 
 /-- `eval` also takes `--details ITEM` + `--complete`; it always emits JSON. -/
 def evalOnlySpec : Args.Spec :=
-  { evalSpec 0 with valued := (evalSpec 0).valued ++ ["--details"],
-                    switches := (evalSpec 0).switches ++ ["--complete"] }
+  { evalSpec with valued := evalSpec.valued ++ ["--details"],
+                  switches := evalSpec.switches ++ ["--complete"],
+                  exclusive := [("--details", "--complete")] }
 
 abbrev Loaded := Session.Loaded
 
@@ -650,9 +675,8 @@ def project (env : Value) (keys : List String) : Value :=
 
 def projectionKeys : List String := ["schema", "mode", "overrides", "trace"]
 
-def withLoaded (env : Store.Env) (args : List String) (positional : Nat)
-    (k : Args.Parsed → Loaded → IO UInt32) (spec : Args.Spec := evalSpec positional) :
-    IO UInt32 := do
+def withLoaded (env : Store.Env) (args : List String) (k : Args.Parsed → Loaded → IO UInt32)
+    (spec : Args.Spec := evalSpec) : IO UInt32 := do
   let p ← match ← parseArgs spec args with
     | .ok p => pure p
     | .error rc => return rc
@@ -696,11 +720,10 @@ def claimLine (A : Answers) (review : Receipt.ReviewState) (c : Claim) : String 
   s!"{c.id} {(A.final c).verdict}{tail}: {A.sentence c}"
 
 def claimsCmd (env : Store.Env) (args : List String) : IO UInt32 :=
-  withLoaded env args 0 (spec := claimsSpec) fun p l => do
+  withLoaded env args (spec := claimsSpec) fun p l => do
     let sc := l.scenario
     if let some id := p.value? "--question" then
       unless sc.trace.questions.any (·.id == id) do return ← usageError s!"no question \"{id}\""
-      if p.has "--json" then return ← usageError "give --question or --json, not both"
     if p.has "--json" then
       IO.print (project (envelopeOf l) (projectionKeys ++ ["subjects", "counts", "claims"])).pretty
       return 0
@@ -762,7 +785,7 @@ def neededBy (A : Answers) (w : Scenario.Work) : List String :=
       | _ => s!"Needed by {id}{together}."
 
 def gapsCmd (env : Store.Env) (args : List String) : IO UInt32 :=
-  withLoaded env args 0 fun p l => do
+  withLoaded env args fun p l => do
     let sc := l.scenario
     if p.has "--json" then
       IO.print (project (envelopeOf l) (projectionKeys ++ ["work", "blockers"])).pretty
@@ -795,7 +818,7 @@ def movesText (ms : List Scenario.Move) : String :=
     s!"{m.claim} changes from {m.before.verdict} to {m.after.verdict}") ++ "."
 
 def experimentsCmd (env : Store.Env) (args : List String) : IO UInt32 :=
-  withLoaded env args 0 fun p l => do
+  withLoaded env args fun p l => do
     let sc := l.scenario
     if p.has "--json" then
       IO.print (project (envelopeOf l) (projectionKeys ++ ["experiments"])).pretty
@@ -820,7 +843,7 @@ def experimentsCmd (env : Store.Env) (args : List String) : IO UInt32 :=
     return 0
 
 def planCmd (env : Store.Env) (args : List String) : IO UInt32 :=
-  withLoaded env args 1 fun p l => do
+  withLoaded env args (spec := planSpec) fun p l => do
     let sc := l.scenario
     let A := Answers.fast sc
     let id := p.positional[0]!
@@ -870,15 +893,13 @@ def planCmd (env : Store.Env) (args : List String) : IO UInt32 :=
     return 0
 
 def evalCmd (env : Store.Env) (args : List String) : IO UInt32 :=
-  withLoaded env args 0 (spec := evalOnlySpec) fun p l => do
-    match p.value? "--details", p.has "--complete" with
-    | some _, true => usageError "give --details or --complete, not both"
-    | some item, false =>
+  withLoaded env args (spec := evalOnlySpec) fun p l => do
+    if let some item := p.value? "--details" then
       match Session.details l item with
       | .ok v => IO.print v.pretty; return 0
-      | .error prob => report prob
-    | none, true => IO.print (Session.complete l).pretty; return 0
-    | none, false => IO.print (envelopeOf l).pretty; return 0
+      | .error prob => return ← report prob
+    IO.print (if p.has "--complete" then Session.complete l else envelopeOf l).pretty
+    return 0
 
 /-! ## Agent skill -/
 
@@ -909,9 +930,12 @@ def installSkill (root : System.FilePath) : IO (Except String System.FilePath) :
   for (path, body) in FvtraceSkill.files do
     let dest := dir / path
     if let some parent := dest.parent then IO.FS.createDirAll parent
-    IO.FS.writeFile dest body
-  IO.FS.writeFile (dir / skillMarker) s!"fvtrace {version}\n"
+    Store.writeText dest body
+  Store.writeText (dir / skillMarker) s!"fvtrace {version}\n"
   return .ok dir
+
+def skillsSpec : Args.Spec :=
+  { valued := ["--agent", "--dir"], exclusive := [("--agent", "--dir")] }
 
 def skillsCmd (args : List String) : IO UInt32 := do
   match args with
@@ -919,14 +943,11 @@ def skillsCmd (args : List String) : IO UInt32 := do
     IO.print ((FvtraceSkill.files.lookup "SKILL.md").getD "")
     return 0
   | "install" :: rest =>
-    let p ← match ← parseArgs { valued := ["--agent", "--dir"] } rest with
+    let p ← match ← parseArgs skillsSpec rest with
       | .ok p => pure p
       | .error rc => return rc
     let roots ← match p.value? "--dir" with
-      | some d =>
-        if (p.value? "--agent").isSome then
-          return ← usageError "give --agent or --dir, not both"
-        pure [Store.absolute (← IO.currentDir) d]
+      | some d => pure [Store.absolute (← IO.currentDir) d]
       | none => match ← skillDirs (p.value? "--agent") with
         | .ok ds => pure ds
         | .error m => return ← usageError m
@@ -937,7 +958,7 @@ def skillsCmd (args : List String) : IO UInt32 := do
       | .error m => complain s!"fvtrace: {m}"; rc := 2
     if rc == 0 then say "Start a new session of your coding agent to load it."
     return rc
-  | _ => usageError "skills takes install [--agent claude|agents] [--dir DIR], or show"
+  | _ => usageError "skills takes install [--agent claude|agents | --dir DIR], or show"
 
 /-! ## Sharing -/
 
@@ -951,7 +972,7 @@ def outside (tg : Store.Target) (dest : System.FilePath) : IO (Except String Sys
   -- An existing destination resolves through its own links too (a link into the project).
   let real ← if ← Store.pathPresent dest then IO.FS.realPath dest
     else pure ((← IO.FS.realPath parent) / (dest.fileName.getD ""))
-  if Export.within tg.project real then
+  if Store.within tg.project real then
     return .error s!"{dest} lies in the project folder; fvtrace writes nothing there"
   return .ok real
 
@@ -999,8 +1020,21 @@ def serveSpec : Args.Spec :=
 /-- 8718 = U+220E ∎, the end of a proof (an easter egg: the help leaves it unsaid). -/
 def defaultPort : UInt16 := 8718
 
-/-- The bind address: loopback, or the one `--host` names (an address others use to reach this
-computer; a wildcard address has no single name to allow as `Host`). -/
+/-- An IPv6 address as a browser writes it in a URL + its `Host` header (WHATWG URL Standard, IPv6
+serializer): lowercase hex, the first longest run of two or more zero pieces as `::`, no dotted
+IPv4 part. The server answers the `Host` it is given, so another spelling would refuse the page. -/
+def urlHost (a : Std.Net.IPv6Addr) : String :=
+  let pieces := a.segments.toList.map (·.toNat)
+  let runs := (List.range 8).map fun i => (pieces.drop i).takeWhile (· == 0) |>.length
+  let longest := runs.foldl max 0
+  let hex := fun (ps : List Nat) =>
+    ":".intercalate (ps.map fun p => String.ofList (Nat.toDigits 16 p))
+  if longest < 2 then s!"[{hex pieces}]" else
+    let start := runs.idxOf longest
+    s!"[{hex (pieces.take start)}::{hex (pieces.drop (start + longest))}]"
+
+/-- The bind address + its name in a URL: loopback, or the one `--host` names (an address others use
+to reach this computer; a wildcard address has no single name to allow as `Host`). -/
 def bindAddress (host : Option String) (port : UInt16) :
     Except String (Std.Net.SocketAddress × String) :=
   match host with
@@ -1009,10 +1043,10 @@ def bindAddress (host : Option String) (port : UInt16) :
     match Std.Net.IPv4Addr.ofString h, Std.Net.IPv6Addr.ofString h with
     | some a, _ =>
       if a == Std.Net.IPv4Addr.ofParts 0 0 0 0 then .error wildcard
-      else .ok (.v4 { addr := a, port }, h)
+      else .ok (.v4 { addr := a, port }, toString a)
     | none, some a =>
       if a == Std.Net.IPv6Addr.ofParts 0 0 0 0 0 0 0 0 then .error wildcard
-      else .ok (.v6 { addr := a, port }, s!"[{h}]")
+      else .ok (.v6 { addr := a, port }, urlHost a)
     | none, none => .error s!"--host needs an IP address, got \"{h}\""
 where
   wildcard := "--host needs the address that others use to reach this computer, \
@@ -1221,7 +1255,7 @@ def helpOf : List String → Option String
   | cmd :: rest => if rest.any (fun a => a == "--help" || a == "-h") then commandUsage cmd else none
   | [] => none
 
-/-- Exit codes: 0 = success, 1 = an invalid or failing trace, 2 = usage or read error. -/
+/-- Exit codes: 0 = success, 1 = an invalid or failing trace, 2 = usage or I/O error. -/
 def dispatch (env : Store.Env) (args : List String) : IO UInt32 := do
   if let some text := helpOf args then
     IO.print text
@@ -1235,9 +1269,13 @@ def dispatch (env : Store.Env) (args : List String) : IO UInt32 := do
     return 2
 
 /-- An unanticipated I/O failure, including environment detection, uses the CLI's exit-2
-boundary. -/
+boundary. So does output that no file or pipe took: what still sits in the buffer leaves here, since
+its loss at the process's end would go unseen. -/
 def withIOErrors (action : IO UInt32) : IO UInt32 := do
-  try action
+  try
+    let rc ← action
+    (← IO.getStdout).flush
+    return rc
   catch e =>
     complain s!"fvtrace: {(toString e).replace "\n" " "}"
     return 2
