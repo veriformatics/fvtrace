@@ -1,15 +1,20 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { at, list, load } from "../../tools/yaml.mjs";
 
-const yaml = readFileSync(".github/workflows/release.yml", "utf8");
-const step = yaml.split("- name: Check that every archive names the tag's version")[1];
-const block = step?.split("run: |\n")[1]?.match(/^(?: {10}[^\n]*\n|\n)*/)?.[0];
-assert.ok(block, "release archive guard step exists");
-const guard = block.replace(/^ {10}/gm, "");
+const release = load(
+  fileURLToPath(new URL("../../.github/workflows/release.yml", import.meta.url)),
+);
+const step = list(at(release, "jobs", "publish", "steps")).find(
+  (s) => at(s, "name") === "Check that every archive names the tag's version",
+);
+const guard = at(step, "run");
+assert.ok(typeof guard === "string", "release archive guard step exists");
 const expected = [
   "linux-x86_64.tar.gz",
   "linux-arm64.tar.gz",

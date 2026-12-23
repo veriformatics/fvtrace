@@ -133,7 +133,7 @@ jobs:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The commit, not the branch: tools/ci-gate.sh deletes a green `ci/release-*` branch early.
+          # The commit, not the branch: a run asked for again outlives its `ci/release-*` branch.
           ref: ${{ env.TAG || github.sha }}
           persist-credentials: false
 

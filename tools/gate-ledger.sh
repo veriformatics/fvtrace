@@ -18,20 +18,31 @@ source tools/gate.sh
     exit 2
 }
 
-# Unclassified reds, oldest first (filtered by step + run when given). Each class row rules one
-# red of its key: two runs begun in the same second on one tree share a key, never a class.
+# rc 1 while no ledger exists (nothing ran yet); one that cannot be read ends the command: its reds
+# are unknown, never absent.
+ledger_here() {
+    [[ -e "$ledger" ]] || return 1
+    [[ -f "$ledger" && -r "$ledger" ]] && return 0
+    printf 'gate-ledger: cannot read %s\n' "$ledger" >&2
+    exit 2
+}
+
+# Unclassified reds, oldest first (filtered by step + run when given). Two runs begun in the same
+# second on one tree share a key, never a class: a class row rules the newest red of its key that no
+# earlier class row ruled, as `classify` picks it.
 unclassified() {
-    [[ -r "$ledger" ]] || return 0
     awk -F'\t' -v step="${1-}" -v run="${2-}" '
         { k = $1 FS $2 FS $3 FS $4 }
-        $6 == "red" && (step == "" || $4 == step) && (run == "" || $3 == run) { red[++n] = k; row[n] = $0 }
-        $6 ~ /^class:/ { ruled[k]++ }
-        END { for (i = 1; i <= n; i++) if (ruled[red[i]]-- <= 0) print row[i] }' "$ledger"
+        $6 == "red" { row[++n] = $0; key[n] = $4 FS $3; open[k, ++depth[k]] = n }
+        $6 ~ /^class:/ && depth[k] > 0 { delete row[open[k, depth[k]--]] }
+        END { for (i = 1; i <= n; i++) if (i in row) { split(key[i], f, FS)
+            if ((step == "" || f[1] == step) && (run == "" || f[2] == run)) print row[i] } }' "$ledger"
 }
 
 case "${1-reds}" in
 reds)
-    out="$(unclassified)"
+    ledger_here || exit 0
+    out="$(unclassified)" || exit 2
     [[ -z "$out" ]] && exit 0
     printf '%s\n' "$out"
     exit 1
@@ -48,7 +59,8 @@ classify)
         exit 2
         ;;
     esac
-    red="$(unclassified "$2" "${4-}" | tail -n 1)"
+    red=""
+    if ledger_here; then red="$(unclassified "$2" "${4-}" | tail -n 1)" || exit 2; fi
     [[ -n "$red" ]] || {
         printf 'gate-ledger: no unclassified red of %s%s\n' "$2" "${4:+ in $4}" >&2
         exit 1
@@ -56,7 +68,7 @@ classify)
     printf '%s\t-\tclass:%s\n' "$(cut -f1-4 <<<"$red")" "$3" >>"$ledger"
     ;;
 summary)
-    [[ -r "$ledger" ]] || exit 0
+    ledger_here || exit 0
     format='%-36s %5s %9s %5s %8s %5s %6s %8s %12s\n'
     # shellcheck disable=SC2059 # the one format string, shared with awk
     printf "$format" step runs seconds reds product gate flake planted unclassified

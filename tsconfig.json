@@ -19,6 +19,7 @@
     "tests/schema/**/*.mjs",
     "tests/palette/**/*.mjs",
     "tests/renovate/**/*.mjs",
+    "tests/release/**/*.mjs",
     "tests/skill/**/*.mjs"
   ]
 }

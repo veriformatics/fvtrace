@@ -3,7 +3,9 @@
 # ci_gate), so its whole path runs without GitHub or a push: gate run 101 is listed at once,
 # release run 102 from the second read on, as a second workflow registers later; both complete, 101
 # green, 102 as CI_STUB_RELEASE says (success | failure) after CI_STUB_RUNNERLESS attempts (default
-# 0) without a runner. After a rerun the first status read still shows the attempt before it, + the
+# 0) without a runner. CI_STUB_LATE = the read that first lists 102 (default 1; reads count from 0),
+# CI_STUB_SKIP = a job of 101 that ends skipped. A rerun is refused while the ledger holds a red
+# that no class rules. After a rerun the first status read still shows the attempt before it, + the
 # jobs stay that attempt's until the second. State = a read count in $CI_STUB_STATE, 102's attempt in
 # $CI_STUB_STATE.attempt, a rerun's in .next, .shown once the old one was read.
 set -uo pipefail
@@ -20,7 +22,7 @@ case "$(basename -- "$0") $*" in
     echo $((n + 1)) >"$CI_STUB_STATE"
     runs='[{"databaseId": 101, "workflowName": "gate"}]'
     # A `-w gate` read lists that workflow alone.
-    if [[ $n -ge 1 && " $* " != *" -w gate "* ]]; then
+    if [[ $n -ge ${CI_STUB_LATE:-1} && " $* " != *" -w gate "* ]]; then
         runs='[{"databaseId": 102, "workflowName": "release"}, {"databaseId": 101, "workflowName": "gate"}]'
     fi
     jq -r "${*: -1}" <<<"$runs"
@@ -28,6 +30,10 @@ case "$(basename -- "$0") $*" in
 "gh run rerun 102 --failed")
     ((idle)) || {
         printf 'ci-gate-stub: a rerun hides a real red\n' >&2
+        exit 9
+    }
+    [[ "$(grep -c 'class:flake$' "$GATE_LEDGER")" -eq "$attempt" ]] || {
+        printf 'ci-gate-stub: a rerun before its red is classified\n' >&2
         exit 9
     }
     echo $((attempt + 1)) >"$CI_STUB_STATE.next"
@@ -49,6 +55,8 @@ case "$(basename -- "$0") $*" in
         name="installed (linux-x86_64)" conclusion="$CI_STUB_RELEASE"
         last='{"name": "build / build (macos-arm64)", "conclusion": "success", "steps": [{"name": "x"}]}'
         ((!idle)) || conclusion=failure last='{"name": "build / build (macos-arm64)", "conclusion": "cancelled", "steps": []}'
+    elif [[ -n "${CI_STUB_SKIP:-}" ]]; then
+        last="{\"name\": \"$CI_STUB_SKIP\", \"conclusion\": \"skipped\", \"steps\": []}"
     fi
     jq -n --arg name "$name" --arg c "$conclusion" --argjson idle "$([[ "$3" == 102 ]] && echo "$idle" || echo 0)" \
         --argjson last "$last" '{createdAt: "2026-11-04T17:56:18Z", conclusion: $c,

@@ -3,7 +3,8 @@
 # ci/<unit>, waits for every run that push starts (gate = every shard + portability; ci/release-*
 # adds release, ci/fuzz-* adds fuzz), prints each run, the tree it tested and each job's
 # wall-clock, appends each job to the step ledger (tools/gate-ledger.sh), asks again for the jobs
-# of a run whose only reds never got a runner, then deletes the branch when every run is green.
+# of a run whose only reds never got a runner, then deletes the branch when every run is green and
+# no job was skipped (but release's `publish`, which a branch never runs).
 # Usage: tools/ci-gate.sh <unit>. rc 0 = green, 1 = red (branch kept), 2 = no run to judge.
 set -uo pipefail
 
@@ -44,22 +45,43 @@ rows() {
              else "red" end)] | @tsv'
 }
 
+# The jobs of the run on stdin that were skipped though the branch needs them: no check ran.
+skipped() {
+    jq -r --arg workflow "$1" '.jobs[]? | select(.conclusion == "skipped") | .name |
+        select(($workflow == "release" and . == "publish") | not)'
+}
+
+# The workflows a push to ci/<unit> starts (gate.yml, release.yml + fuzz.yml `on.push.branches`).
+workflows_of() {
+    printf 'gate\n'
+    case "$1" in
+    ci/release-*) printf 'release\n' ;;
+    ci/fuzz-*) printf 'fuzz\n' ;;
+    esac
+}
+
 # The runs commit $2 has on branch $1, `id<TAB>workflow` per line: the newest per workflow, `gate`
-# first. Each workflow registers its own run, seconds after the push, so one read can miss a second
-# workflow and its red would read as done → read until `gate` is there + two reads 15 s apart match.
+# first. Each workflow registers its own run, seconds after the push, so a read can miss one and its
+# red would read as done → read until every workflow the branch starts is there + two reads 15 s
+# apart match.
 runs_of() {
-    local list last="" _
+    local list last="" want missing _
     for _ in $(seq 20); do
         list="$(gh run list -b "$1" -c "$2" -L 100 --json databaseId,workflowName --jq '
             [group_by(.workflowName)[] | max_by(.databaseId)] | sort_by(.workflowName != "gate") |
             .[] | "\(.databaseId)\t\(.workflowName)"')"
-        if [[ "$list" == *$'\tgate'* && "$list" == "$last" ]]; then
+        missing=""
+        for want in $(workflows_of "$1"); do
+            grep -qE $'\t'"$want\$" <<<"$list" || missing+=" $want"
+        done
+        if [[ -z "$missing" && "$list" == "$last" ]]; then
             printf '%s\n' "$list"
             return 0
         fi
         last="$list"
         sleep 15
     done
+    printf 'ci-gate: within 5 min, no run of:%s\n' "${missing:- (the list kept changing)}" >&2
     return 1
 }
 
@@ -76,8 +98,14 @@ wait_run() {
     return 1
 }
 
+# Appends the jobs of the run on stdin to the ledger. $1 tree, $2 run id.
+record() {
+    rows "$1" "$2" | bash tools/gate-ledger.sh append ||
+        printf 'ci-gate: the ledger lacks run %s\n' "$2" >&2
+}
+
 main() {
-    local branch sha list tree line id name run job idle attempt again
+    local branch sha list tree line id name run job idle unrun attempt
     local -a runs=() red=()
     cd -- "$root" || exit 2
     [[ $# -eq 1 && -n "$1" ]] || {
@@ -94,7 +122,7 @@ main() {
     git push -f -q origin "HEAD:refs/heads/$branch" || exit 2
 
     if ! list="$(runs_of "$branch" "$sha")"; then
-        printf 'ci-gate: no gate run for %s on %s within 5 min\n' "${sha:0:7}" "$branch" >&2
+        printf 'ci-gate: no complete set of runs for %s on %s\n' "${sha:0:7}" "$branch" >&2
         exit 2
     fi
     # The pushed commit's tree: HEAD may move while the run is watched in the background.
@@ -115,26 +143,37 @@ main() {
             run="$(gh run view "$id" --json createdAt,conclusion,jobs)" || run='{}'
             summary <<<"$run"
             idle="$(runnerless <<<"$run")"
-            again=""
-            [[ -n "$idle" && $attempt -lt $attempts ]] && gh run rerun "$id" --failed && again=1
-            # A rerun lists the finished jobs again: an attempt asked again records its reds alone.
-            if [[ -n "$again" ]]; then
-                jq "$jq_defs"'.jobs |= map(select(no_runner))' <<<"$run"
-            else
-                printf '%s\n' "$run"
-            fi | rows "$tree" "$id" | bash tools/gate-ledger.sh append ||
-                printf 'ci-gate: the ledger lacks run %s\n' "$id" >&2
+            if [[ -z "$idle" ]]; then
+                record "$tree" "$id" <<<"$run"
+                break
+            fi
+            # The reds are on record + classified before any rerun. A rerun lists the finished jobs
+            # again, so they are recorded once no rerun follows.
+            jq "$jq_defs"'.jobs |= map(select(no_runner))' <<<"$run" | record "$tree" "$id"
             while IFS= read -r job; do
-                [[ -z "$job" ]] || bash tools/gate-ledger.sh classify "$job" flake "ci:$id"
+                bash tools/gate-ledger.sh classify "$job" flake "ci:$id"
             done <<<"$idle"
-            [[ -n "$again" ]] || break
-            printf 'ci-gate: %s run %s: asked for a runner again (attempt %s of %s)\n' \
-                "$name" "$id" "$((attempt + 1))" "$attempts"
+            if [[ $attempt -lt $attempts ]] && gh run rerun "$id" --failed; then
+                printf 'ci-gate: %s run %s: asked for a runner again (attempt %s of %s)\n' \
+                    "$name" "$id" "$((attempt + 1))" "$attempts"
+                continue
+            fi
+            jq "$jq_defs"'.jobs |= map(select(no_runner | not))' <<<"$run" | record "$tree" "$id"
+            break
         done
-        [[ "$(jq -r '.conclusion // empty' <<<"$run")" == success ]] || red+=("$line"$'\t'"${idle:+runnerless}")
+        unrun="$(skipped "$name" <<<"$run" | paste -sd, -)"
+        if [[ -n "$unrun" ]]; then
+            red+=("$line"$'\t'"skipped: $unrun")
+        elif [[ "$(jq -r '.conclusion // empty' <<<"$run")" != success ]]; then
+            red+=("$line"$'\t'"${idle:+runnerless}")
+        fi
     done
     for line in "${red[@]}"; do
         IFS=$'\t' read -r id name idle <<<"$line"
+        if [[ "$idle" == skipped:* ]]; then
+            printf 'ci-gate: %s run %s %s: no check ran there; %s kept\n' "$name" "$id" "$idle" "$branch" >&2
+            continue
+        fi
         if [[ -n "$idle" ]]; then
             printf 'ci-gate: %s run %s: no runner in %s attempts (classified flake); %s kept; later: gh run rerun %s --failed\n' \
                 "$name" "$id" "$attempts" "$branch" "$id" >&2

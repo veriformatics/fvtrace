@@ -93,80 +93,68 @@ probe_lean_style() {
     expect lean-style-newline 'no final newline' lean_style
 }
 
-# CI runs one job per gate.yml matrix shard: a stage without a shard, a shard the matrix lacks, or
-# a job that never runs its shard would leave stages unrun in CI.
-# The cross-workflow relations (gate.sh `provision`, run by fanout): one plant per relation.
+# The workflows' wiring (tools/workflow-lint.mjs, run by fanout): one plant per relation. $1 the
+# probe, $2 workflow file, $3 sed script, $4 the wanted cause.
+workflow_plant() {
+    local f=".github/$2"
+    keep "$f"
+    sed -i -E "$3" "$f"
+    if [[ "$(sha256sum "$f" | cut -d' ' -f1)" == "${saved[$f]}" ]]; then
+        printf 'probe %s: its plant changed nothing\n' "$1" >&2
+        failures+=("$1")
+        restore
+        return
+    fi
+    expect "$1" "$4" fanout
+}
+# shellcheck disable=SC2016 # the workflows' literal expression text
 probe_provision() {
-    keep .github/workflows/build.yml
-    sed -i '/^          - os: windows-2025$/,/^            target: windows-x86_64$/d' .github/workflows/build.yml
-    expect provision-targets 'build.yml targets \[linux-arm64,linux-x86_64,macos-arm64\] != release targets' fanout
-    keep .github/workflows/release.yml
-    sed -i 's/^          - os: macos-15$/          - os: macos-26/' .github/workflows/release.yml
-    expect provision-macos 'runs macos-arm64 on macos-26, not macos-15' fanout
-    keep .github/actions/page-engine/action.yml
-    sed -i '/uses: actions\/setup-python@/d' .github/actions/page-engine/action.yml
-    expect provision-python 'action.yml installs no Python' fanout
-    keep .github/actions/page-engine/action.yml
-    sed -i "s/, 'FvtraceWasm\/\*\*'//" .github/actions/page-engine/action.yml
-    expect provision-cache-key 'engine cache key lacks FvtraceWasm/\*\*' fanout
-    keep .github/workflows/gate.yml
-    sed -i "s/^        if: matrix.shard != 'checks'$/        if: matrix.shard != 'lean'/" .github/workflows/gate.yml
-    expect provision-skip 'skips Python \+ the engine cache on shard lean, which builds' fanout
-    keep .github/workflows/build.yml
-    # shellcheck disable=SC2016 # the workflow's literal expression text
-    sed -i 's/cache: ${{ !inputs.release \&\& /cache: ${{ /' .github/workflows/build.yml
-    expect provision-release-cache 'build.yml caches the engine on a release' fanout
-    keep .github/workflows/build.yml
-    sed -i '/uses: \$\/.github\/actions\/page-engine$/d' .github/workflows/build.yml
-    expect provision-order 'build.yml builds without the page-engine step before it' fanout
-    keep .github/workflows/gate.yml
-    sed -i "s/^        if: matrix.shard != 'checks' \&\& github.event_name != 'schedule'$/        if: matrix.shard != 'checks'/" \
-        .github/workflows/gate.yml
-    expect provision-lake-weekly 'gate.yml restores the Lake build on the weekly run' fanout
-    keep .github/workflows/gate.yml
-    sed -i "s/-\${{ hashFiles('lean-toolchain') }}-\${{ github.sha }}/-\${{ github.sha }}/" .github/workflows/gate.yml
-    expect provision-lake-key 'Lake cache key lacks shard \+ OS \+ arch \+ lean-toolchain' fanout
-    keep .github/workflows/gate.yml
-    sed -i "s/-\${{ hashFiles('lean-toolchain') }}-\${{ github.sha }}/-\${{ hashFiles('lean-toolchain') }}-/" \
-        .github/workflows/gate.yml
-    expect provision-lake-sha 'Lake cache key lacks shard \+ OS \+ arch \+ lean-toolchain \+ commit' fanout
-    keep .github/workflows/gate.yml
-    sed -i "s/^        if: matrix.shard != 'checks' \&\& github.event_name != 'schedule'$/        if: matrix.shard != 'checks' || github.event_name != 'schedule'/" \
-        .github/workflows/gate.yml
-    expect provision-lake-weekly-or 'gate.yml restores the Lake build on the weekly run' fanout
-    keep .github/workflows/build.yml
-    sed -i 's|^          path: dist/fvtrace-\*$|          path: dist/fvtrace-* .lake/build/*|' .github/workflows/build.yml
-    expect provision-lake-release 'build.yml caches the Lake build' fanout
-    keep .github/workflows/gate.yml
-    sed -i '/- name: Cache the Lake build$/d' .github/workflows/gate.yml
-    expect provision-lake-order 'gate.yml restores the Lake build after the gate step' fanout
+    local g=workflows/gate.yml b=workflows/build.yml r=workflows/release.yml f=workflows/fuzz.yml
+    local a=actions/page-engine/action.yml
+    workflow_plant provision-targets $b '/^          - os: windows-2025$/,/^            target: windows-x86_64$/d' 'build.yml: targets is \["linux-arm64","linux-x86_64","macos-arm64"\]'
+    workflow_plant provision-runner $b 's/^(          - os: ubuntu-26.04)-arm$/\1/' 'build.yml runs linux-arm64 on ubuntu-26.04$'
+    workflow_plant provision-test $b 's/run: lake test$/run: echo lake test/' 'build.yml: 0 steps are .lake test., not 1'
+    workflow_plant provision-install-bound $b 's/timeout-minutes: 10$/timeout-minutes: 55/' 'build.yml: the Lean install is bounded at 55 min'
+    workflow_plant provision-macos $r 's/^          - os: macos-15$/          - os: macos-26/' 'the runner of macos-arm64 is macos-26, not macos-15'
+    workflow_plant provision-suffix $r 's/linux-arm64.tar.gz/linux-arm64.zip/' 'release.yml: the published archives is .*linux-arm64.zip'
+    workflow_plant provision-dry-run $r 's/release: true$/release: false/' 'release.yml: job build is .*"release":false'
+    workflow_plant provision-green $r 's/--status success/--status completed/' 'release.yml publishes without a green gate on main'
+    workflow_plant provision-branches $r 's|ci/release-\*|ci/unused-*|' 'release.yml: on.push is .*ci/unused'
+    workflow_plant provision-fuzz $f 's/, digest\]/]/' 'fuzz.yml: targets is \["json","decode","request","page"\]'
+    workflow_plant provision-python $a '/uses: actions\/setup-python@/d' '0 steps are .actions/setup-python., not 1'
+    workflow_plant provision-cache-key $a "s/, 'FvtraceWasm\/\*\*'//" 'the engine cache key is '
+    workflow_plant provision-cache-switch $a "s/^(      if: )inputs.cache == 'true'$/\1always()/" 'action.yml: step .actions/cache. runs if always\(\)'
+    workflow_plant provision-skip $g "s/^        if: matrix.shard != 'checks'$/        if: matrix.shard != 'lean'/" "page-engine. runs if matrix.shard != 'lean', not matrix.shard != 'checks'"
+    workflow_plant provision-release-cache $b 's/cache: \$\{\{ !inputs.release && /cache: \$\{\{ /' 'build.yml: the engine cache switch is '
+    workflow_plant provision-order $b '/uses: \$\/.github\/actions\/page-engine$/d' 'build.yml: 0 steps are .\$/.github/actions/page-engine'
+    workflow_plant provision-lake-weekly $g "s/^        if: matrix.shard != 'checks' && github.event_name != 'schedule'$/        if: matrix.shard != 'checks'/" "step .actions/cache. runs if matrix.shard != 'checks', not"
+    workflow_plant provision-lake-weekly-or $g "s/^(        if: matrix.shard != 'checks') && (github.event_name != 'schedule')$/\1 || \2/" "step .actions/cache. runs if .* \|\| "
+    workflow_plant provision-lake-key $g 's/-\$\{\{ hashFiles\([^)]*\) \}\}-(\$\{\{ github.sha \}\})$/-\1/' 'the Lake cache key is '
+    workflow_plant provision-lake-sha $g 's/^(          key: lake-.*-)\$\{\{ github.sha \}\}$/\1/' 'the Lake cache key is '
+    workflow_plant provision-lake-restore $g '/^          restore-keys:/,+1d' "the Lake cache's restore-keys is null"
+    workflow_plant provision-lake-paths $g '/!.lake\/build\/wasm$/d' "the Lake cache's paths is "
+    workflow_plant provision-lake-release $b 's|^          path: dist/fvtrace-\*$|          path: dist/fvtrace-* .lake/build/*|' 'build.yml caches the Lake build'
+    workflow_plant provision-lake-late $g '/^      - name: Cache the Lake build$/,/^            lake-/d; $ s/$/ /' 'gate.yml: 0 steps are .actions/cache.'
+    workflow_plant provision-path $g 's|workflows/build.yml$|workflows/other.yml|' '\$/.github/workflows/other.yml names no file'
 }
 
+# CI runs one job per gate.yml matrix shard: a stage without a shard, a shard the matrix lacks, or
+# a job that never runs its own shard would leave stages unrun in CI.
+# shellcheck disable=SC2016 # the workflows' literal expression text
 probe_fanout() {
-    local table="$STAGES"
+    local table="$STAGES" g=workflows/gate.yml
     STAGES+=$'planted\n'
     expect fanout-unsharded 'fanout: stage planted has no CI shard' fanout
     STAGES="$table"
-    keep .github/workflows/gate.yml
-    sed -i -E 's/^( +shard: \[)lean, /\1/' .github/workflows/gate.yml
-    expect fanout-matrix 'matrix shards \[checks,e2e\] != tools/gate.sh shards \[checks,e2e,lean\]' fanout
-    keep .github/workflows/gate.yml
-    # `$SHARD` = the workflow's literal step text
-    # shellcheck disable=SC2016
-    sed -i 's/--shard "\$SHARD"/--shard lean/' .github/workflows/gate.yml
-    # shellcheck disable=SC2016
-    expect fanout-step 'runs no single `bash tools/gate.sh --shard "\$SHARD"` step' fanout
-    keep .github/workflows/gate.yml
-    # shellcheck disable=SC2016
-    sed -i 's/run: bash tools\/gate.sh --shard "\$SHARD"/run: echo skipped # &/' .github/workflows/gate.yml
-    # shellcheck disable=SC2016
-    expect fanout-step-comment 'runs no single `bash tools/gate.sh --shard "\$SHARD"` step' fanout
-    keep .github/workflows/gate.yml
-    # shellcheck disable=SC2016
-    sed -i 's/^\( *\)run: bash tools\/gate.sh --shard "\$SHARD"$/\1run: |\n\1  cat <<'\''LABEL'\''\n\1  run: bash tools\/gate.sh --shard "$SHARD"\n\1  LABEL/' \
-        .github/workflows/gate.yml
-    # shellcheck disable=SC2016
-    expect fanout-step-heredoc 'runs no single `bash tools/gate.sh --shard "\$SHARD"` step' fanout
+    workflow_plant fanout-matrix $g 's/^( +shard: \[)lean, /\1/' 'the shard matrix is \["checks","e2e"\], not \["checks","e2e","lean"\]'
+    workflow_plant fanout-binding $g 's/^      SHARD: .*/      SHARD: checks/' 'gate.yml: SHARD is checks, not \$\{\{ matrix.shard \}\}'
+    workflow_plant fanout-trigger $g 's|branches: \[main, "ci/\*\*"\]|branches: [main]|' 'on.push.branches is \["main"\]'
+    workflow_plant fanout-portability $g '/^  portability:$/,$d' 'gate.yml: portability is null'
+    workflow_plant fanout-step $g 's/--shard "\$SHARD"/--shard lean/' '0 steps are .bash tools/gate.sh --shard "\$SHARD"., not 1'
+    workflow_plant fanout-step-comment $g 's/run: bash tools\/gate.sh --shard "\$SHARD"/run: echo skipped # &/' '0 steps are .bash tools/gate.sh'
+    workflow_plant fanout-step-if $g 's/^( *)run: bash tools\/gate.sh --shard "\$SHARD"$/\1if: false\n&/' 'gate.sh --shard "\$SHARD". runs if false'
+    workflow_plant fanout-step-heredoc $g 's/^( *)run: bash tools\/gate.sh --shard "\$SHARD"$/\1run: |\n\1  cat <<'\''LABEL'\''\n\1  run: bash tools\/gate.sh --shard "$SHARD"\n\1  LABEL/' '0 steps are .bash tools/gate.sh'
+    workflow_plant fanout-override $g 's/^( *)run: bash tools\/gate.sh --shard "\$SHARD"$/\1env: { SHARD: checks }\n&/' 'a step sets SHARD itself'
 }
 
 probe_meta() {
@@ -592,6 +580,16 @@ probe_ci_gate() {
     allow ci-second-green "${run[@]}" CI_STUB_RELEASE=success bash tools/ci-gate.sh probe
     rm -f "$ghstate"
     expect ci-second-red 'ci-gate: release run 102 red' "${run[@]}" CI_STUB_RELEASE=failure bash tools/ci-gate.sh probe
+    # The release run registers after two equal reads; it never registers; a gate job is skipped.
+    rm -f "$ghstate"
+    expect ci-late-red 'ci-gate: release run 102 red' "${run[@]}" CI_STUB_RELEASE=failure CI_STUB_LATE=3 \
+        bash tools/ci-gate.sh release-probe
+    rm -f "$ghstate"
+    expect ci-workflow-missing 'ci-gate: within 5 min, no run of: release' "${run[@]}" CI_STUB_LATE=99 \
+        bash tools/ci-gate.sh release-probe
+    rm -f "$ghstate"
+    expect ci-skipped-job 'ci-gate: gate run 101 skipped: gate \(e2e\)' "${run[@]}" CI_STUB_RELEASE=success \
+        CI_STUB_SKIP='gate (e2e)' bash tools/ci-gate.sh probe
     rm -f "$ghstate" "$backup/ci-ledger.tsv"
     # shellcheck disable=SC2016 # the inner script's own expansions
     allow ci-runner-again "${run[@]}" CI_STUB_RELEASE=success CI_STUB_RUNNERLESS=2 bash -c 'bash tools/ci-gate.sh probe &&
@@ -1017,11 +1015,16 @@ probe_ledger() {
         s="$("$@" summary)" || exit 1
         grep -E "^planted-green +1 +(0\.[2-9]|[1-9][0-9]*\.[0-9]) +0 " <<<"$s" &&
             grep -E "^planted-red +1 +[0-9.]+ +1 +0 +0 +0 +1 +0$" <<<"$s"' _ "${lg[@]}"
-    # Two runs begun in the same second on one tree share a row key: one class rules one of them.
-    printf 'D\tT\tprobe\tsame-key\t0.0\tred\n%.0s' 1 2 | "${lg[@]}" append
+    # Two runs begun in the same second on one tree share a row key: one class rules the newer one.
+    printf 'D\tT\tprobe\tsame-key\t%s\tred\n' 1.0 2.0 | "${lg[@]}" append
     "${lg[@]}" classify same-key product
-    expect ledger-same-key $'\tprobe\tsame-key\t' "${lg[@]}" reds
+    expect ledger-same-key $'\tprobe\tsame-key\t1.0\t' "${lg[@]}" reds
+    # A ledger that cannot be read holds unknown reds.
     rm -f -- "$log"
+    mkdir "$log"
+    expect ledger-unread 'gate-ledger: cannot read ' "${lg[@]}" reds
+    rmdir "$log"
+    allow ledger-none "${lg[@]}" reds
     # Every stage's closing line names its verdict + wall-clock (.agent/law/late.md Gate).
     # shellcheck disable=SC2016 # the inner script's own expansions
     allow stage-line bash -c 'source tools/gate.sh; ledger=""; stage planted true | grep -qxE "planted rc=0 [0-9]+\.[0-9]s"'
@@ -1176,7 +1179,6 @@ probe_load() {
     allow load-fractional-floor bash tests/tools/load-floor.sh
     allow load-interrupt-cleanup python3 -I tests/tools/load-cleanup.py
 }
-probe_release_guard() { allow release-archive-set node --test tools/probes/release-guard.test.mjs; }
 probe_release_tmpdir() {
     local dist="$backup/dist" tmp="$backup/tmp'quoted" version
     version="$(sed -n 's/^def version : String := "\(.*\)"$/\1/p' Fvtrace/Version.lean)"
@@ -1216,24 +1218,35 @@ probe_dispatch() {
     printf 'probe_planted() { printf "planted failure\\n"; return 7; }\n' >"$envfile"
     expect dispatch-function-failure 'probe planted failed \(rc=7\)' \
         env BASH_ENV="$envfile" bash tools/gate-probe.sh planted
+    # shellcheck disable=SC2016 # the planted probe's own text
+    printf 'probe_planted() { echo "${{x}}"; }\nprobe_later() { :; }\n' >"$envfile"
+    expect dispatch-expansion 'FAILED: planted later$' env BASH_ENV="$envfile" bash tools/gate-probe.sh planted later
 }
 
 probes=("$@")
 [[ ${#probes[@]} -gt 0 ]] ||
-    probes=(lean_style fanout meta trust trust_implemented_by capability replay_policy trust_cache audit vendor cli lean_pure palette assets engine examples wasm scale compare release locks dispatch mutate install release_guard release_tmpdir c_headers c_abi load ledger fast_engine fast_tools together empty_inputs layout renovate provision install_dir fetch_retry fetch_zip lean_version skill_frontmatter leftovers filler ci_gate meta_lint fuzz)
+    probes=(lean_style fanout meta trust trust_implemented_by capability replay_policy trust_cache audit vendor cli lean_pure palette assets engine examples wasm scale compare release locks dispatch mutate install release_tmpdir c_headers c_abi load ledger fast_engine fast_tools together empty_inputs layout renovate provision install_dir fetch_retry fetch_zip lean_version skill_frontmatter leftovers filler ci_gate meta_lint fuzz)
+ended=0
 for p in "${probes[@]}"; do
     if ! declare -F "probe_$p" >/dev/null; then
         printf 'unknown probe: %s\n' "$p" >&2
         failures+=("$p")
-        continue
+    else
+        "probe_$p"
+        rc=$?
+        if [[ $rc -ne 0 ]]; then
+            printf 'probe %s failed (rc=%d)\n' "$p" "$rc" >&2
+            failures+=("$p")
+        fi
     fi
-    "probe_$p"
-    rc=$?
-    if [[ $rc -ne 0 ]]; then
-        printf 'probe %s failed (rc=%d)\n' "$p" "$rc" >&2
-        failures+=("$p")
-    fi
+    ended=$((ended + 1))
 done
+
+# A bad expansion ends the loop, not the script: that probe + the ones after it never ended.
+[[ $ended -eq ${#probes[@]} ]] || {
+    printf 'probe %s never ended\n' "$p" >&2
+    failures+=("${probes[@]:ended}")
+}
 
 printf '\nprobes: %d passed, %d failed\n' "$passed" "${#failures[@]}"
 [[ ${#failures[@]} -eq 0 ]] || {

@@ -356,8 +356,9 @@ vendor() { bash tools/vendor-hacl.sh --verify; }
 
 # The JSON Schema agrees with the decoder on tests/schema/cases/ (Tests/Schema.lean = other half);
 # the GUI palette meets contrast + color-vision floors (tests/palette/); Renovate's regex managers
-# extract the dependencies of their files (tests/renovate/).
-js_test() { node_tests tests/schema/ tests/palette/ tests/renovate/ tests/skill/; }
+# extract the dependencies of their files (tests/renovate/); release.yml's archive guard refuses a
+# set of files other than the release's (tests/release/).
+js_test() { node_tests tests/schema/ tests/palette/ tests/renovate/ tests/release/ tests/skill/; }
 
 e2e() { playwright test; }
 
@@ -411,102 +412,16 @@ workflows() {
     return $rc
 }
 
-# CI runs the gate as one job per gate.yml matrix shard: a stage without a shard, or a shard the
-# matrix lacks, would pass a local run and never run in CI.
+# CI runs the gate as one job per gate.yml matrix shard: a stage without a shard would pass a local
+# run and never run in CI. The workflows' own wiring (the matrix = these shards, each job its shard's
+# stages, the page engine's prerequisites on every shard that builds, caches, release + fuzz targets)
+# = tools/workflow-lint.mjs on the parsed YAML.
 fanout() {
-    local rc=0 wf=.github/workflows/gate.yml matrix shards
+    local rc=0
     awk 'NF == 1 { print "fanout: stage " $1 " has no CI shard"; bad = 1 } END { exit bad }' \
         <<<"$STAGES" >&2 || rc=1
-    matrix="$(sed -n 's/^ *shard: \[\(.*\)\]$/\1/p' "$wf" | tr -d ' ' | tr ',' '\n' | sort)"
-    shards="$(shard_names | sort)"
-    if [[ "$matrix" != "$shards" ]]; then
-        printf 'fanout: %s matrix shards [%s] != tools/gate.sh shards [%s]\n' "$wf" \
-            "$(paste -sd, - <<<"$matrix")" "$(paste -sd, - <<<"$shards")" >&2
-        rc=1
-    fi
-    # Matched by YAML position, not parsed (no YAML parser in the toolchain): the `run:` key of a
-    # step in job `gate` (job keys at 2 spaces, step keys at 8), the whole line. The same text in a
-    # comment, behind `|| true`, or inside a block scalar (indented deeper than its key) runs no gate.
-    # `$SHARD` here = the workflow's literal text, which the runner's shell expands.
-    # shellcheck disable=SC2016
-    if [[ "$(awk '
-        /^[^ #]/ { top = $0 }
-        top == "jobs:" && /^  [^ #]/ { job = $1 }
-        job == "gate:" && /^        run: bash tools\/gate\.sh --shard "\$SHARD"$/ { n++ }
-        END { print n + 0 }' "$wf")" != 1 ]]; then
-        printf 'fanout: %s runs no single `bash tools/gate.sh --shard "$SHARD"` step\n' "$wf" >&2
-        rc=1
-    fi
-    provision || rc=1
-    return $rc
-}
-
-# Cross-workflow relations no workflow linter reads (ci.md, release.md, wasm.md CI cache),
-# matched by text like fanout's step: the release targets (publish's archive list) = build.yml's
-# matrix = installed's; installed runs macOS on the floor's runner; Python + the engine cache come
-# before every Lean build; the cache key holds what changes every engine object. `${{ … }}` here =
-# the workflows' literal expression text.
-# shellcheck disable=SC2016
-provision() {
-    local rc=0 act=.github/actions/page-engine/action.yml b=.github/workflows/build.yml
-    local g=.github/workflows/gate.yml r=.github/workflows/release.yml
-    local published list macos os skip f
-    local -a bad=()
-    published="$(sed -n 's/^ *for a in \(.*\); do$/\1/p' "$r" | tr ' ' '\n' | sed -E 's/\.(tar\.gz|zip)$//' | sort)"
-    [[ "$(wc -w <<<"$published")" -eq 4 ]] || bad+=("$r publish names $(wc -w <<<"$published") archives, not 4")
-    for f in "$b" "$r"; do
-        list="$(sed -n 's/^ *target: \(.*\)$/\1/p' "$f" | sort)"
-        [[ "$list" == "$published" ]] ||
-            bad+=("$f targets [$(paste -sd, - <<<"$list")] != release targets [$(paste -sd, - <<<"$published")]")
-    done
-    macos="$(sed -n 's/^macos_min=//p' tools/release.sh)"
-    os="$(awk '/^ *- os: / { os = $3 } /^ *target: macos-arm64$/ { print os }' "$r")"
-    [[ "$os" == "macos-${macos%.0}" ]] ||
-        bad+=("$r runs macos-arm64 on $os, not macos-${macos%.0} (tools/release.sh macos_min)")
-    grep -qF "MACOSX_DEPLOYMENT_TARGET=\$(sed -n 's/^macos_min=//p' tools/release.sh)" "$b" ||
-        bad+=("$b sets MACOSX_DEPLOYMENT_TARGET from no tools/release.sh macos_min")
-    grep -qE '^ +uses: actions/setup-python@[0-9a-f]{40} ' "$act" || bad+=("$act installs no Python")
-    grep -qE '^ +python-version: "3\.(1[0-9]|[2-9][0-9])' "$act" || bad+=("$act names no Python >= 3.10")
-    f="$(awk '/^ *key: / { print }' "$act")"
-    [[ "$f" == *'key: engine-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('* ]] ||
-        bad+=("$act engine cache key lacks OS + arch")
-    for list in lean-toolchain tools/wasm.lock 'tools/wasm/**' 'FvtraceWasm/**' WasmMain.lean; do
-        [[ "$f" == *"'$list'"* ]] || bad+=("$act engine cache key lacks $list")
-    done
-    grep -qxF '          .lake/build/wasm/*' "$act" && grep -qxF '          !.lake/build/wasm/download' "$act" ||
-        bad+=("$act caches other than .lake/build/wasm/* minus download/")
-    for f in "$b:lake build" "$g:bash tools/gate.sh --shard"; do
-        awk -v run="${f#*:}" '/uses: \$\/\.github\/actions\/page-engine$/ { p = NR } index($0, "run: " run) && !l { l = NR }
-            END { exit !(p && l && p < l) }' "${f%%:*}" || bad+=("${f%%:*} builds without the page-engine step before it")
-    done
-    # The Lake build cache (gate.yml alone): per shard + OS + arch + toolchain, skipped on the
-    # weekly run, restored before the gate step; a release never restores one (from scratch).
-    # Exact lines: a prefix or substring test passed a key without the commit and an `||` skip.
-    f="$(awk '/- name: Cache the Lake build$/ { on = 1 } on && /^ *key: / { print; exit }' "$g")"
-    [[ "$f" == '          key: lake-${{ matrix.shard }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('"'lean-toolchain'"') }}-${{ github.sha }}' ]] ||
-        bad+=("$g Lake cache key lacks shard + OS + arch + lean-toolchain + commit")
-    f="$(awk '/- name: Cache the Lake build$/ { on = 1; next } on && /^ *if: / { print; exit } on && /^ *- name: / { exit }' "$g")"
-    [[ "$f" == "        if: matrix.shard != 'checks' && github.event_name != 'schedule'" ]] ||
-        bad+=("$g restores the Lake build on the weekly run")
-    awk '/- name: Cache the Lake build$/ { p = NR } index($0, "run: bash tools/gate.sh --shard") && !l { l = NR }
-        END { exit !(p && l && p < l) }' "$g" || bad+=("$g restores the Lake build after the gate step")
-    for f in "$b" "$r"; do
-        ! grep -qF '.lake/build/*' "$f" || bad+=("$f caches the Lake build (a release builds from scratch)")
-    done
-    grep -qF 'cache: ${{ !inputs.release && github.event_name != '"'schedule'"' }}' "$b" ||
-        bad+=("$b caches the engine on a release or the weekly run")
-    grep -qF 'cache: ${{ github.event_name != '"'schedule'"' }}' "$g" || bad+=("$g caches the engine on the weekly run")
-    skip="$(awk '/^ *if: / { c = $0 } /uses: \$\/\.github\/actions\/page-engine$/ { print c; exit } /^ *- name: / { c = "" }' "$g")"
-    if [[ -n "$skip" ]]; then
-        skip="$(sed -n "s/^ *if: matrix.shard != '\([a-z-]*\)'\$/\1/p" <<<"$skip")"
-        if [[ -z "$skip" ]]; then
-            bad+=("$g page-engine step: a condition other than one skipped shard")
-        elif awk -v s="$skip" '$1 == "lean-build" { for (i = 2; i <= NF; i++) if ($i == s) found = 1 } END { exit !found }' <<<"$STAGES"; then
-            bad+=("$g skips Python + the engine cache on shard $skip, which builds")
-        fi
-    fi
-    for f in "${bad[@]}"; do printf 'fanout: %s\n' "$f" >&2; done
-    [[ ${#bad[@]} -eq 0 ]] || rc=1
+    node tools/workflow-lint.mjs "$(shard_names | paste -sd, -)" \
+        "$(awk '$1 == "lean-build" { for (i = 2; i <= NF; i++) print $i }' <<<"$STAGES" | paste -sd, -)" || rc=1
     return $rc
 }
 
