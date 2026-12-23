@@ -725,6 +725,7 @@ probe_scale() {
     allow scale-spawn-cleanup node --test tools/probes/scale-spawn.test.mjs
     allow scale-browser-first node --test tools/probes/scale-order.test.mjs
     allow scale-runs-pick bash tests/tools/scale-runs.sh
+    allow scale-shapes-board node --test tools/probes/scale-shapes.test.mjs
     local stub="$backup/fvtrace-stub"
     cat >"$stub" <<'STUB'
 #!/usr/bin/env bash
@@ -819,6 +820,12 @@ STUB
         bash tools/scale.sh --assert --bin "$stub" --n 2 --gui "$gexit" wide
     GUI_RC=124 expect scale-gui-session-timeout 'FAIL wide gui:served:select n=2: timeout after' \
         bash tools/scale.sh --assert --bin "$stub" --n 2 --gui "$gexit" wide
+    # A shape whose page shows no board (no-board.txt: invalid) demands no GUI row; wide demands them
+    # from the same driver (one that times nothing: each demanded row reads rc 3).
+    # shellcheck disable=SC2016 # the inner script's own expansions
+    GUI_RC=3 allow scale-no-board bash -c 'o="$(bash tools/scale.sh --runs 1 --bin "$1" --n 2 --gui "$2" wide invalid)"
+        grep -qE "^wide +2 .* gui:page:startup +3 " <<<"$o" && grep -qE "^invalid +2 .* serve " <<<"$o" &&
+            ! grep -qE "^invalid .* gui:" <<<"$o"' _ "$stub" "$gexit"
     # A row that exits 0 without a wall time fails (fastest picks such a run: scale-runs-pick).
     local gnowall="$backup/scale-gui-nowall.mjs"
     sed 's/"0.500"/"-"/' "$gui" >"$gnowall"

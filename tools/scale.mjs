@@ -3,6 +3,8 @@
 //                                             + <dir>/action.txt (the costliest one-click what-if)
 //                                             + <dir>/items.txt (the costliest item of each kind)
 //                                             (+ <dir>/whatif.txt: the `--whatif` argument, if any)
+//                                             (+ <dir>/no-board.txt: the trace has errors, so its page
+//                                             shows no board: no GUI row to time)
 //   node tools/scale.mjs <shape> cap        — prints the largest n whose trace fits in 16 MiB (and
 //                                             whose what-if fits in one argument)
 // Graded shapes (S = the one subject, every claim inferential, F/E/G/H facts, C claims,
@@ -27,8 +29,9 @@
 // Reported, never graded:
 //   hub         n claims C_i: needs [H, F_i] + E_i, all open on lean; X_i between H and G_i (G_i
 //               open, needed by no claim), proved with a current receipt
-//   questions   wide (F_i open), each claim on its own question Q_i + prospective subject P_i,
-//               created by R_i (success {E_i: proved})
+//   questions   wide (F_i open), each claim on its own question Q_i (no question without one: the
+//               GUI opens on the first) + prospective subject P_i, created by R_i (success {E_i:
+//               proved})
 //   waivers     wide + one L-result waiver per claim
 //   receipts    per i, current receipts of every bound kind: G_i proved (plain), E_i proved
 //               (entailment of D_i, needs [G_i]), K_i proved on subject T (instantiation of G_i),
@@ -435,12 +438,16 @@ const ARG_LIMIT = 131072 - 1;
 const trace = (shape, n) => {
   const make = shapes[shape];
   if (!make) throw new Error(`unknown shape ${shape}: ${Object.keys(shapes).join(", ")}`);
-  const { subjects = [], questions = [], ...rest } = make(n);
+  const {
+    subjects = [],
+    questions = [{ id: "Q", title: "Question", text: "Does it hold?" }],
+    ...rest
+  } = make(n);
   return JSON.stringify({
     fvtrace: 1,
     analysis: { id: "A", title: "Scale", summary: `Generated ${shape} trace, n = ${n}.` },
     subjects: [{ id: "S", title: "Study", kind: "existing" }, ...subjects],
-    questions: [{ id: "Q", title: "Question", text: "Does it hold?" }, ...questions],
+    questions,
     ...rest,
   });
 };
@@ -498,4 +505,5 @@ if (arg === "cap") {
   const action = actionOf(shape, n);
   if (action) writeFileSync(join(dir, "action.txt"), `${action}\n`);
   writeFileSync(join(dir, "items.txt"), `${itemsOf(shape, n).join("\n")}\n`);
+  if (shape === "invalid") writeFileSync(join(dir, "no-board.txt"), "the trace has errors\n");
 }

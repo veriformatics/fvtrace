@@ -252,14 +252,17 @@ for shape in "${shapes[@]}"; do
     cmds+=("${kinds[@]/#/page:details:}" "${act[@]/#/page:}")
     # The GUI's what-if steps need an enabled symbol: a shape offering no action + no what-if
     # (receipts) shows none (tools/scale-gui.mjs fails a page that disagrees).
+    # A trace with errors shows no board (no-board.txt: invalid) → no GUI rows.
     gsteps=(first select details)
     offers=0
     [[ ${#act[@]} -gt 0 || -f "$first/whatif.txt" ]] && offers=1 && gsteps+=(busy whatif)
     [[ " ${kinds[*]} " == *" experiment "* ]] && gsteps+=(experiment)
-    for mode in served page; do
-        for step in "${gsteps[@]}"; do cmds+=("gui:$mode:$step"); done
-    done
-    ((offers)) && cmds+=(gui:page:startup)
+    if [[ ! -f "$first/no-board.txt" ]]; then
+        for mode in served page; do
+            for step in "${gsteps[@]}"; do cmds+=("gui:$mode:$step"); done
+        done
+        ((offers)) && cmds+=(gui:page:startup)
+    fi
     for cmd in "${cmds[@]}"; do
         prev="" prev_n=""
         for n in $ns; do
