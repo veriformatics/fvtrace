@@ -17,8 +17,9 @@ Usage: `lake exe fvtrace-trust [--proofs FILE | --statement CLAIM...]`.
   `import Fvtrace` does not reach (nothing would audit it).
 - Lean core = modules whose `.olean` lies under the Lean sysroot, decided by file origin rather
   than module name, so a project-local module named `Lean.X` is still audited.
-- Capabilities: each shipped module's direct OS access (programs, file reads + writes, network,
-  environment) must match `capabilityAllowlist` exactly (no scanner reads Lean).
+- Capabilities: each shipped module's OS access (programs, file reads + writes, network,
+  environment, its own C functions) must match `capabilityAllowlist` exactly (no scanner reads
+  Lean); a C function of Lean's runtime on neither list fails.
 - `--proofs FILE` also writes the proof names, one per line, to FILE (for `leanexport` replay):
   one import of the environment serves both the audit and the replay.
 -/
@@ -185,61 +186,111 @@ def unimportedFindings (env : Environment) : IO (Array Finding) := do
 
 /-! ## Capabilities: which shipped module may touch the operating system, and how
 
-No scanner reads Lean (security review F1), so this audit holds the security-relevant OS access
-of the shipped code to an exact list: a new direct use (a route that reads files, a command that
-runs a program) fails until reviewed and listed here; a listed use no definition makes fails
-too. Direct = a constant in the module's own definitions (a caller of `Store.removeTree` is not
-charged with `write`: the module that wraps the effect is). -/
+No scanner reads Lean, so this audit holds the security-relevant OS access of the shipped code to
+an exact list: a new use (a route that reads files, a command that runs a program) fails until
+reviewed and listed here; a listed use no definition makes fails too. A Lean program reaches the
+OS through C functions (`@[extern]`), so the audit walks each project definition through Lean's
+own library down to them and reads their C names: a wrapper's Lean name (`Std.Async.TCP`,
+`withFile`) moves or grows between releases. A definition answers for itself alone: the walk stops
+at every other project definition (a caller of `Store.removeTree` is not charged with `write`). -/
 
-/-- `IO.FS.Handle.mk`'s mode decides read or write; a mode passed in as a value counts as both. -/
-def readModes : List Name := [``IO.FS.Mode.read]
-def writeModes : List Name :=
-  [``IO.FS.Mode.write, ``IO.FS.Mode.writeNew, ``IO.FS.Mode.readWrite, ``IO.FS.Mode.append]
+/-- C functions by capability; a prefix ends in `*`. -/
+def capabilityPrimitives : List (String × List String) :=
+  [("process", ["lean_io_process_spawn", "lean_io_process_set_current_dir", "lean_uv_chdir"]),
+   ("read", ["lean_io_read_dir"]),
+   ("write", ["lean_chmod", "lean_io_create_dir", "lean_io_create_tempdir",
+      "lean_io_create_tempfile", "lean_io_hard_link", "lean_io_remove_dir", "lean_io_remove_file",
+      "lean_io_rename", "lean_io_rename_if_new"]),
+   ("environment", ["lean_io_getenv", "lean_uv_os_environ", "lean_uv_os_getenv",
+      "lean_uv_os_setenv", "lean_uv_os_unsetenv"]),
+   ("network", ["lean_uv_tcp_*", "lean_uv_udp_*", "lean_uv_dns_*"])]
 
-/-- The capability a constant grants: running programs, reading or writing files, the network,
-the environment. -/
-def capabilityOf (n : Name) : Option String :=
-  if [``IO.Process.spawn, ``IO.Process.output, ``IO.Process.run].contains n then some "process"
-  else if ([``IO.FS.readFile, ``IO.FS.readBinFile, ``IO.FS.lines, ``System.FilePath.readDir] ++
-      readModes).contains n then some "read"
-  else if ([``IO.FS.writeFile, ``IO.FS.writeBinFile, ``IO.FS.createDir, ``IO.FS.createDirAll,
-      ``IO.FS.rename, ``IO.FS.removeFile, ``IO.FS.removeDir, ``IO.FS.removeDirAll,
-      ``IO.setAccessRights] ++ writeModes).contains n then some "write"
-  else if n == ``IO.getEnv then some "environment"
-  else if [`Std.Http.Server.serve, `Std.Internal.IO.Async.TCP, `Std.Internal.IO.Async.UDP,
-      `Std.Internal.UV.TCP, `Std.Internal.UV.UDP].any (·.isPrefixOf n) then some "network"
-  else none
+/-- C functions that grant nothing by themselves: memory, threads, clocks, randomness, the standard
+streams, a path's metadata, an open handle or child (its opening or spawn is what counts:
+`handleCaps` reads the mode of `lean_io_prim_handle_mk`). -/
+def inertPrimitives : List String :=
+  ["lean_st_*", "lean_io_basemutex_*", "lean_io_promise_*", "lean_io_as_task", "lean_io_bind_task",
+   "lean_io_map_task", "lean_io_wait", "lean_io_get_task_state", "lean_uv_timer_*",
+   "lean_get_current_time", "lean_get_windows_local_timezone_id_at",
+   "lean_windows_get_next_transition", "lean_io_mono_ms_now", "lean_io_get_random_bytes",
+   "lean_get_stdout", "lean_get_stderr", "lean_io_metadata", "lean_io_realpath",
+   "lean_io_current_dir", "lean_io_prim_handle_*", "lean_io_process_child_*"]
 
-/-- The capabilities each shipped module uses directly; every other module, none. -/
+def names (patterns : List String) (c : String) : Bool :=
+  patterns.any fun p => if p.endsWith "*" then c.startsWith (p.dropEnd 1).toString else c == p
+
+/-- What the `IO.FS.Handle.mk` calls in `e` grant: the mode decides; a mode passed in as a value, or
+the bare function, counts as both. -/
+def handleCaps (e : Expr) : List String :=
+  if !e.getUsedConstants.contains ``IO.FS.Handle.mk then [] else
+    let opens (p : Expr → Bool) :=
+      (e.find? fun x => x.isAppOfArity ``IO.FS.Handle.mk 2 && p x.appArg!).isSome
+    let reads := (·.isConstOf ``IO.FS.Mode.read)
+    let writes (m : Expr) := [``IO.FS.Mode.write, ``IO.FS.Mode.writeNew, ``IO.FS.Mode.readWrite,
+      ``IO.FS.Mode.append].any m.isConstOf
+    let unknown := !opens (fun _ => true) || opens fun m => !(reads m || writes m)
+    (if unknown || opens reads then ["read"] else []) ++
+      if unknown || opens writes then ["write"] else []
+
+/-- What the compiled code of `c` calls: a `partial` definition's body sits under its
+`_unsafe_rec` name, an `implemented_by` runs in place of the definition. -/
+def codeDeps (env : Environment) (c : Name) : Array Name :=
+  let impl := (Compiler.implementedByAttr.getParam? env c).toArray
+  match env.find? c with
+  | some (.defnInfo d) => impl ++ d.value.getUsedConstants
+  | some (.opaqueInfo o) =>
+    let body := Compiler.mkUnsafeRecName c
+    impl ++ if env.contains body then #[body] else o.value.getUsedConstants
+  | _ => impl
+
+/-- What the project definition `root` reaches: capabilities, its own C function as `C <name>`, an
+OS primitive on neither list as `unclassified C function <name>`. -/
+def capabilitiesOf (env : Environment) (core : Std.HashSet Name) (root : Name) : Array String :=
+  let own (c : Name) := !core.contains (modOf env c)
+  let reached := closure #[root] fun c =>
+    if isExtern env c || (own c && c != root) then none else some (codeDeps env c)
+  reached.flatMap fun c =>
+    match env.find? c with
+    | none => #[]
+    | some ci =>
+      if isExtern env c then
+        let f := (getExternNameFor env `c c).getD "inline C"
+        if own c then (if c == root then #[s!"C {f}"] else #[])
+        else if !ci.type.getUsedConstants.any [``IO, ``BaseIO, ``EIO, ``ST, ``EST].contains then #[]
+        else match capabilityPrimitives.find? (names ·.2 f) with
+          | some (cap, _) => #[cap]
+          | none => if names inertPrimitives f then #[] else #[s!"unclassified C function {f}"]
+      else if own c && c != root then #[]
+      else ((ci.value?.map handleCaps).getD []).toArray
+
+/-- The capabilities of each shipped module; every other module, none. The local time (a review's
+date, a replay's time) comes from `TZ` + the system's time zone files. -/
 def capabilityAllowlist : List (Name × List String) :=
-  [(`Fvtrace.Cli, ["process", "read", "write"]),
-   (`Fvtrace.Digest, ["read"]),
+  [(`Fvtrace.Cli, ["environment", "process", "read", "write"]),
+   (`Fvtrace.Digest,
+     ["read", "C fvtrace_sha256_new", "C fvtrace_sha256_update", "C fvtrace_sha256_finish"]),
    (`Fvtrace.Export, ["read", "write"]),
-   (`Fvtrace.Receipt, ["read", "write"]),
+   (`Fvtrace.Receipt, ["environment", "read", "write"]),
    (`Fvtrace.Replay, ["process"]),
    (`Fvtrace.Server, ["network"]),
    (`Fvtrace.Session, ["read"]),
    (`Fvtrace.Store, ["environment", "read", "write"])]
 
-/-- (module, capability) ↦ the definitions that use it directly, over every `Fvtrace.*` module. -/
-def capabilityUses (env : Environment) : Std.HashMap (Name × String) (Array Name) := Id.run do
+/-- (module, capability) ↦ the definitions that use it, over every project module that
+`import Fvtrace` loads (the embedded files' modules included). -/
+def capabilityUses (env : Environment) (core : Std.HashSet Name) :
+    Std.HashMap (Name × String) (Array Name) := Id.run do
   let mut out := {}
   for (n, ci) in env.constants.toList do
     let m := modOf env n
-    unless isFvtraceModule m do continue
-    let some v := ci.value? | continue
-    let used := v.getUsedConstants
-    let mut caps := used.filterMap capabilityOf
-    if used.contains ``IO.FS.Handle.mk &&
-        !used.any (fun c => readModes.contains c || writeModes.contains c) then
-      caps := caps ++ #["read", "write"]
-    for cap in caps do
+    if core.contains m || ci matches .thmInfo _ then continue
+    for cap in (capabilitiesOf env core n).toList.eraseDups do
       out := out.insert (m, cap) ((out.getD (m, cap) #[]).push n)
   return out
 
 /-- A use outside the list, or a listed use no definition makes. -/
-def capabilityFindings (env : Environment) : Array Finding := Id.run do
-  let uses := capabilityUses env
+def capabilityFindings (env : Environment) (core : Std.HashSet Name) : Array Finding := Id.run do
+  let uses := capabilityUses env core
   let allowed := fun (m : Name) (cap : String) =>
     ((capabilityAllowlist.lookup m).getD []).contains cap
   let mut out := #[]
@@ -273,7 +324,7 @@ def main (args : List String) : IO UInt32 := do
   let core ← coreModules env
   let ctx : Core.Context := { fileName := "<fvtrace-trust>", fileMap := default }
   let ((claims, findings), _) ← (audit core).toIO ctx { env }
-  let findings := findings ++ axiomFindings env core ++ capabilityFindings env ++
+  let findings := findings ++ axiomFindings env core ++ capabilityFindings env core ++
     (← unimportedFindings env)
   match args with
   | ["--proofs", file] =>

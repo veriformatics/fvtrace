@@ -291,18 +291,31 @@ probe_trust_replays() {
 }
 
 probe_capability() {
-    # Capabilities (security review F1, fvtrace-trust): a server route reading a file, a handle
-    # opened with a mode passed in as a value, a listed capability no definition uses.
-    keep Fvtrace/Server.lean
-    printf 'namespace Fvtrace.Server\ndef plantedRead (p : System.FilePath) : IO String := IO.FS.readFile p\nend Fvtrace.Server\n' \
-        >>Fvtrace/Server.lean
-    expect trust-capability \
-        'Fvtrace.Server: uses read outside the capability list \(Fvtrace.Server.plantedRead\)' trust_build
-    keep Fvtrace/Server.lean
-    printf 'namespace Fvtrace.Server\ndef plantedOpen (p : System.FilePath) (m : IO.FS.Mode) : IO IO.FS.Handle := IO.FS.Handle.mk p m\nend Fvtrace.Server\n' \
-        >>Fvtrace/Server.lean
-    expect trust-capability-mode \
-        'Fvtrace.Server: uses write outside the capability list \(Fvtrace.Server.plantedOpen\)' trust_build
+    # Capabilities (fvtrace-trust), each planted in a module without them: a file read, a handle
+    # opened with a mode passed in as a value, a socket (its Lean name moved between releases), a
+    # temporary file, a C function of the project's own, an OS primitive on no list, a listed
+    # capability no definition uses.
+    # plant MODULE CODE [IMPORT]
+    plant() {
+        keep "Fvtrace/$1.lean"
+        [[ -z "${3:-}" ]] || sed -i "0,/^import /s//import $3\nimport /" "Fvtrace/$1.lean"
+        printf 'namespace Fvtrace.%s\n%s\nend Fvtrace.%s\n' "$1" "$2" "$1" >>"Fvtrace/$1.lean"
+    }
+    # caught PROBE MODULE CAPABILITY DEFINITION
+    caught() { expect "$1" "Fvtrace.$2: uses $3 outside the capability list \(Fvtrace.$2.$4\)" trust_build; }
+    plant Server 'def plantedRead (p : System.FilePath) : IO String := IO.FS.readFile p'
+    caught trust-capability Server read plantedRead
+    plant Server 'def plantedOpen (p : System.FilePath) (m : IO.FS.Mode) : IO IO.FS.Handle := IO.FS.Handle.mk p m'
+    caught trust-capability-mode Server write plantedOpen
+    plant Export 'def plantedSocket : IO Std.Async.TCP.Socket.Client := Std.Async.TCP.Socket.Client.mk' \
+        Std.Async.TCP
+    caught trust-capability-socket Export network plantedSocket
+    plant Server 'def plantedTemp : IO System.FilePath := return (← IO.FS.createTempFile).2'
+    caught trust-capability-temp Server write plantedTemp
+    plant Server '@[extern "system"] opaque plantedSystem (cmd : @& String) : IO UInt32'
+    caught trust-capability-extern Server 'C system' plantedSystem
+    plant Server 'def plantedHost : IO String := Std.Internal.UV.System.osGetHostname'
+    caught trust-capability-unclassified Server 'unclassified C function lean_uv_os_gethostname' plantedHost
     keep TrustMain.lean
     # shellcheck disable=SC2016 # the backticks quote Lean names
     sed -i 's/^  \[(`Fvtrace.Cli, /  [(`Fvtrace.Engine, ["process"]), (`Fvtrace.Cli, /' TrustMain.lean
