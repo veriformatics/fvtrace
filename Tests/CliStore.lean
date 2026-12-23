@@ -575,13 +575,16 @@ def recordTests : TestM Unit := do
     let (_, pathOut, _) ← run ["path", "--project", proj.toString]
     let trace := line pathOut
     let real ← IO.FS.realPath proj
+    let here := s!"  project: {← IO.FS.realPath dir}"
+    -- A whole line: the path of a folder below it starts the same way.
+    let reads := fun (out : String) => (out.splitOn "\n").contains here
     IO.FS.removeDir proj
     let (rc, out, err) ← run ["check", "--trace", trace]
     check "store: a trace whose project folder is gone is refused, naming the folder"
       (rc == 2 && out.isEmpty && count err s!"no folder {real}, the project folder of" == 1) err
     let (rc, out, _) ← run ["check", "--trace", trace, "--project", dir.toString]
     check "store: --project stands in for the folder that is gone"
-      (rc == 0 && count out s!"project: {← IO.FS.realPath dir}" == 1) out
+      (rc == 0 && reads out) out
     let record := (System.FilePath.mk trace).parent.get! / "project.json"
     IO.FS.writeFile record "{}"
     let (rc, _, err) ← run ["check", "--trace", trace]
@@ -590,7 +593,20 @@ def recordTests : TestM Unit := do
     IO.FS.removeFile record
     let (rc, out, _) ← run ["check", "--trace", trace]
     check "store: a trace without a record reads the current folder's project"
-      (rc == 0 && count out s!"project: {← IO.FS.realPath dir}" == 1) out
+      (rc == 0 && reads out) out
+    -- A `project.json` outside the data folder is some other program's, also while no data folder
+    -- exists yet.
+    let other := dir / "other"
+    IO.FS.createDirAll other
+    IO.FS.writeFile (other / "project.json")
+      (Json.Value.obj [("path", .str other.toString)]).canonical
+    IO.FS.writeFile (other / "trace.json") (← IO.FS.readFile trace)
+    for home in ["home", "none yet"] do
+      let env := { env with home := dir / home }
+      let args := ["check", "--trace", (other / "trace.json").toString]
+      let (rc, out, _) ← capture (Cli.runIn env args)
+      check s!"store: a project.json beside a trace outside the data folder is no record ({home})"
+        (rc == 0 && reads out) out
 
 /-- A data folder entry that cannot take the digest cache (another user's, read-only) answers as
 before. -/

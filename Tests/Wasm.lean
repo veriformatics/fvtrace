@@ -93,7 +93,8 @@ def pureTests : TestM Unit := do
      ("a 64-bit memory with a maximum", wname "env" ++ wname "m" ++ [2, 5, 1] ++ leb 128),
      ("a funcref table", wname "env" ++ wname "t" ++ [1, 0x70, 0, 4]),
      ("a nullable typed table", wname "env" ++ wname "t" ++ [1, 0x63, 0x70, 1, 1, 9]),
-     ("a non-null typed table", wname "env" ++ wname "t" ++ [1, 0x64, 0x05, 0, 1]),
+     -- An even type index: read as limits (its reference form missed), it takes one byte less.
+     ("a non-null typed table", wname "env" ++ wname "t" ++ [1, 0x64, 0x04, 0, 1]),
      ("a global", wname "env" ++ wname "g" ++ [3, 0x7f, 0]),
      ("a tag (typeidx 128: a LEB128 byte of exactly 0x80)", wname "env" ++ wname "e" ++ [4, 0] ++
        leb 128)]
@@ -277,6 +278,13 @@ def fetchTests : TestM Unit := do
     IO.FS.writeFile (tree / "b.txt") "other\n"
     checkEq "wasm: files lists a folder's files by their path inside the tree"
       (← Build.files tree ["include/"]) [("include/a.h", headerSha)]
+    let made ← Build.headers (configIn dir) "4.37.2"
+    checkEq "wasm: version.h carries the toolchain's version, part by part"
+      (((← IO.FS.readFile (made / "lean" / "version.h")).splitOn "\n").filter
+        (·.startsWith "#define LEAN_VERSION_"))
+      ["#define LEAN_VERSION_MAJOR 4", "#define LEAN_VERSION_MINOR 37",
+       "#define LEAN_VERSION_PATCH 2", "#define LEAN_VERSION_IS_RELEASE 1",
+       "#define LEAN_VERSION_STRING \"4.37.2\""]
     if System.Platform.isWindows then return
     let old ← script dir "py-old" "echo False"
     let failing ← script dir "py-failing" "echo True; exit 1"

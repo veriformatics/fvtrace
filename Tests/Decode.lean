@@ -77,6 +77,16 @@ def tests : TestM Unit := do
     check s!"decode: a message names {name} of 100 characters by its first 64"
       (messages.length == 1 && messages.all fun (m : String) =>
         count m ("\"C" ++ "".pushn '1' 63 ++ "…\"") == 1 && m.length < 400) s!"{messages}"
+  -- `…` says that characters were left out, whatever their size in bytes.
+  let cuts := [1, 17, 32, 33, 63, 64, 65, 66, 70].flatMap fun (n : Nat) =>
+    ['a', 'é', '界', '😀'].map (n, ·)
+  let wrong := cuts.filter fun (n, c) =>
+    let shown := if n ≤ 64 then "".pushn c n else "".pushn c 64 ++ "…"
+    let key := "".pushn c n
+    match decodeTrace (doc (factOk.replace "\"open\"" s!"\"open\", \"{key}\": 1") claimOk "") with
+    | .ok _ => true
+    | .error ds => ds.toList.map (·.message) != [s!"unknown field \"{shown}\""]
+  checkEq "decode: a message cuts a value exactly past 64 characters" wrong []
   expectErrors "decode: id too long"
     (doc factOk (claimOk.replace "\"C1\"" ("\"C" ++ "".pushn '1' 64 ++ "\"")) "")
     [("invalid-id", "/claims/0/id")]

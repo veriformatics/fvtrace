@@ -81,9 +81,10 @@ def checked (valid : String → Bool) (code : String) (message : String → Stri
       else do report code path (message s); pure none
     | none => pure none
 
-/-- A value in a message: its first 64 characters say which one it is. -/
+/-- A value in a message: its first 64 characters say which one it is, `…` that more follow. -/
 def quoted (s : String) : String :=
-  if s.utf8ByteSize ≤ 64 then s!"\"{s}\"" else s!"\"{s.take 64}…\""
+  let first := (s.take 64).toString
+  if first.utf8ByteSize == s.utf8ByteSize then s!"\"{s}\"" else s!"\"{first}…\""
 
 def text : Field String :=
   checked validText "invalid-text" fun _ =>

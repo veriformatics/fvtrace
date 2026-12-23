@@ -503,15 +503,18 @@ def cutLogTests : TestM Unit := withFixture fun f => do
   let logPath := f.entry / "replays.log"
   let _ ← f.run ["verify", "--run"]
   let whole ← readIf logPath
-  for (kept, cut, bad) in [(1, whole.trimAsciiEnd.toString, 0), (0, (whole.take 40).toString, 1)] do
+  for (kept, cut, bad) in
+      [(1, whole.trimAsciiEnd.toString, 0), (0, (whole.take 40).toString, 1), (0, "", 0)] do
     IO.FS.writeFile logPath cut
     let (rc, _, err) ← f.run ["verify", "--run"]
     let (logRc, out, logErr) ← f.run ["verify", "--log", "--json"]
-    check s!"notices log: the entry after a line without its end is whole ({bad} line skipped)"
+    let before := if cut.isEmpty then "{" else cut ++ "\n{"
+    check s!"notices log: the entry after {cut.utf8ByteSize} bytes without a line end is whole \
+        ({bad} line skipped)"
       (rc == 0 && logRc == (if bad == 0 then 0 else 1) &&
         (items (member (parsed out) "runs")).length == kept + 1 &&
         count logErr s!"fvtrace: {bad} line(s) of " == bad &&
-        (← readIf logPath).startsWith (cut ++ "\n{")) (err ++ out ++ logErr)
+        (← readIf logPath).startsWith before) (err ++ out ++ logErr)
 
 /-- A log is independent of a draft's location + initialization. -/
 def freshTests : TestM Unit := withFixture fun f => do

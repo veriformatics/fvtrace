@@ -114,6 +114,12 @@ def pureTests : TestM Unit := do
   for (name, input) in invalid do
     check s!"snapshot: {name} is an invalid snapshot"
       ((problemOf (evaluate input "")).map (·.1) == some "invalid") (evaluate input "")
+  let first := match decodeTrace "{}".toUTF8 with
+    | .error ds => (ds[0]?.map Decode.Diag.message).getD ""
+    | .ok _ => ""
+  checkEq "snapshot: the refusal of a trace that does not decode names its first problem"
+    (problemOf (evaluate (withMember s "trace" (some (.str "{}"))) ""))
+    (some ("invalid", s!"the trace does not decode ({first})"))
   check "snapshot: an ill-formed trace decodes yet is refused (the engine's domain = WF traces)"
     ((decodeTrace (Encode.trace illFormed).canonical.toUTF8).isOk &&
       !(Check.violations illFormed).isEmpty)

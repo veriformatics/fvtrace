@@ -361,4 +361,23 @@ Json incompetent = 20 compile-time refusals, each elaborated alone: index proofs
 |---|---|---|---|
 | probe `trust-ctoridx-pair` (6099db8), its witness | kernel (gate tool) | `.claude/rules/lean.md` escape hatches | `bash tools/gate-probe.sh trust_implemented_by` at 3a01d43: `probe trust-ctoridx-pair: fired (rc=1)` = the audit named `reaches implemented_by Fvtrace.PlantedTag.ctorIdx` on a hand-written `ctorIdx` pair over a real inductive |
 | Lake cache probes (bf87c94), their witness | kernel (gate tool) | `.claude/rules/ci.md` Lake build cache | `bash tools/gate-probe.sh provision` at 3a01d43: `provision-lake-{weekly,weekly-or,key,sha,release,order}` fired (rc=1), each on its named cause (`step actions/cache runs if matrix.shard != 'checks', not …`, `the Lake cache key is …`, `build.yml caches the Lake build`) |
-| test evidence | kernel (tests) | `testing.md`; `kernel.md` D-*, S-override, § Receipts, V-complete, P-cache, P-shell | one plant per new check, each red on its own check: 21 plants in the commit body |
+| test evidence (650faea) | kernel (tests) | `testing.md`; `kernel.md` D-*, S-override, § Receipts, V-complete, P-cache, P-shell | one plant per new check, each red on its own check: 21 plants in the commit body |
+| C boundary types (5745e00) | kernel (C) + gate | `ops.md` `c-abi` | `source tools/gate.sh; c_abi` on 3a01d43's shim: "conflicting types for 'fvtrace_sha256_new'"; probe `c_abi` |
+| page engine: long sentences, last words, old links (d9e9603) | kernel | `kernel.md` E-wasm, E-gui, E-snap | 24,000 premises: `RangeError: Maximum call stack size exceeded` → answered; probes `engine-panic`, `engine-panic-line`; `AnswersAgree` kept |
+| stages green over checks that never ran (076ef27) | kernel (gate) | `ops.md` Gate `Green = the checks ran` | the new probes over 3a01d43's checks: 25 of 39 did not fire; probes `empty_inputs`, `meta_lint`, `palette`, `fast_engine` |
+| workflow wiring + CI gate (d54434a) | kernel (gate) | `ci.md`, `wasm.md` CI cache, `ops.md` CI gate + Step ledger | 21 plants unseen before; probes `fanout`, `provision`, `ci_gate`, `ledger`, `dispatch` |
+| trust audit by type + layout by parser (91660c1) | kernel (gate) | `lean.md` Layout, `examples.md` | 18 of 48 plants unseen before (a private claim, `native_decide`, an unimported file, a missing replay); probes `trust*`, `layout`, `examples` |
+| pins + release archives (1e23147) | kernel (gate + CI) | `deps.md`, `release.md`, `renovate.md` | 13 plants unseen before; 79 probes; the Windows library list red in a planted CI run |
+| engine build + dev objects (b011ed0) | kernel (build) | `wasm.md` Pipeline, Pins, Link contract | a planted header: "0 compiled, 735 reused" → rebuilt; probes `wasm-header`, `fuzz-objects-*`; Tests/Wasm stall bounds |
+| mutation tool on Lean's syntax tree (333f029) | kernel (gate tool) | `lean.md` Mutation credit | probe `mutate`; old + new site lists compared on every tracked file |
+| timing + parity graders (5a8f263) | kernel (gate tool) | `fast.md` graders, `kernel.md` P-bound + U-time | 19 helper checks red on 1e23147; probes `scale` (39), `compare` (4) |
+| capabilities by the runtime's C names (8470e04, 74b62b6) | kernel (gate, security) | `lean.md` Layout | a planted socket, temporary file, C function + direct getenv unseen before; probe `capability` (8) |
+| writes that keep owner, mode, links + strangers' files (04ccf94, 74b62b6) | kernel (shell, security) | `kernel.md` writes; README data folder | Tests CliStore + Cli write + smoke modes red on 5a8f263 |
+| CLI + store + digest shim (e973c80) | kernel (shell) | `kernel.md` V-cli, § Replay, § Receipts, D-* | per finding red → green at the binary; ThreadSanitizer on the shim; peak memory 416 → 72 MB |
+| engine texts (76e76be) | kernel | `kernel.md` WF-route, WF-path, § Experiments Order, Plans, V-details | 20 new checks red on 45e6cee; e2e plan + experiment texts |
+| engine speed (e2a664f) | kernel (proved) | `Spec.AnswersAgree`, `Spec.LookupsAgree`; `kernel.md` P-* | `tools/compare.sh`: 0 differing outputs; B8 |
+| server order + headers (5ec6b45) | kernel (shell) | `kernel.md` V-serve; `server.md` | a refused action at another view 400 → 409; e2e `access`, `cleanup` |
+| GUI (12afa5b) | data | `web.md`; `kernel.md` U-*, E-gui; `design.md` floor | 20 e2e tests red on 5ec6b45's `web/`; Playwright 116/116 |
+| proofs once each (52716ee) | kernel (proofs) | the 27 Spec claims, unchanged | `tools/trust.sh`: every kernel, 12 of 12 statement replays |
+| texts + replay recipe (b7ddf24) | docs | README, skill, example, schema, spec | a Nat → Int change: old recipe passed, new one fails |
+| unread instances (225cf08) | kernel (cleanup) | late.md Cleanup (dead code) | 37 → 0 instances that no binary, proof or test reads |
