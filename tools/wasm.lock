@@ -4,10 +4,10 @@
 # lean-runtime (src/runtime, src/include, src/util, src/CMakeLists.txt) + libuv (include/, the tag Lean's
 # CMake builds for Emscripten): key = commit, digest of their sha256sum manifest sorted by path.
 # Re-pin: bash tools/pin-wasm.sh emsdk VERSION | bash tools/pin-wasm.sh lean VERSION.
-emsdk 6.0.13 darwin-aarch64 3d8ced05935fbef5b3edda4252dce260004860bf8d579617f13d417338aa4cac https://storage.googleapis.com/webassembly/emscripten-releases-builds/mac/eb132757325583b787fe9414b09afea9442b72ad/wasm-binaries-arm64.tar.xz
-emsdk 6.0.13 darwin-x86_64 3b2e7dd84910f7866e8e5f16627410a2f5255507b90963e460d6a7e8c166eefc https://storage.googleapis.com/webassembly/emscripten-releases-builds/mac/eb132757325583b787fe9414b09afea9442b72ad/wasm-binaries.tar.xz
-emsdk 6.0.13 linux-aarch64 18cd1b9df0ef1b6c35648d24cffc8596374a9c02f943ce8e1d2cf468de5033b5 https://storage.googleapis.com/webassembly/emscripten-releases-builds/linux/eb132757325583b787fe9414b09afea9442b72ad/wasm-binaries-arm64.tar.xz
-emsdk 6.0.13 linux-x86_64 cda6801012ff3319a539111826ed02a9abd7eff135c2ef261c8941caf5a3763e https://storage.googleapis.com/webassembly/emscripten-releases-builds/linux/eb132757325583b787fe9414b09afea9442b72ad/wasm-binaries.tar.xz
-emsdk 6.0.13 windows-x86_64 937b834b397e33645923794c1a20566a86c63ebc02b213e537c0a86dd380ab6c https://storage.googleapis.com/webassembly/emscripten-releases-builds/win/eb132757325583b787fe9414b09afea9442b72ad/wasm-binaries.zip
+emsdk 7.0.5 darwin-aarch64 a62346f3b926c82133d6ffea9c82b79532e6ba26de3c3a99bc61dbeb74e3dbbc https://storage.googleapis.com/webassembly/emscripten-releases-builds/mac/0c579737e35d4ae5609d3984dbda51ac113f7dff/wasm-binaries-arm64.tar.xz
+emsdk 7.0.5 darwin-x86_64 86b334291f557dfea7ad8f41cb58d9d8250e71f51c16159328721cf1a59b5e23 https://storage.googleapis.com/webassembly/emscripten-releases-builds/mac/0c579737e35d4ae5609d3984dbda51ac113f7dff/wasm-binaries.tar.xz
+emsdk 7.0.5 linux-aarch64 d19f4fec77700404906aa4a09a423e4f703c50832ef11761afb3b55cf78758ad https://storage.googleapis.com/webassembly/emscripten-releases-builds/linux/0c579737e35d4ae5609d3984dbda51ac113f7dff/wasm-binaries-arm64.tar.xz
+emsdk 7.0.5 linux-x86_64 7f9040402eddaa48a673ba1d4268a83b3271222fe6534d7d579f8607e715ebd0 https://storage.googleapis.com/webassembly/emscripten-releases-builds/linux/0c579737e35d4ae5609d3984dbda51ac113f7dff/wasm-binaries.tar.xz
+emsdk 7.0.5 windows-x86_64 cbd45c9ab1c1aed470d654d9c339c3e57f5e6190773f1a151c301225b6affe73 https://storage.googleapis.com/webassembly/emscripten-releases-builds/win/0c579737e35d4ae5609d3984dbda51ac113f7dff/wasm-binaries.zip
 lean-runtime 4.37.0 8ace68f13a4e75a6379035dc8cb6366221ca8c1d 5c369ed8dcacbf43776458fa52d05f96b6a561cb4b78fa639ee53fbafaefe7b2 https://github.com/leanprover/lean4
 libuv 1.53.0 840404ce8ba7cc0204be52389a6cfff9f2c90fb6 70f5afcb3b9406cfd1f590c54f32782b8a28b7833ce023f061236568e500fae4 https://github.com/libuv/libuv
