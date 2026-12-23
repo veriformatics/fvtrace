@@ -1,4 +1,5 @@
 import Fvtrace.Digest
+import Fvtrace.WriteText
 import FvtraceWasm.Binary
 import FvtraceWasm.Lock
 
@@ -16,6 +17,7 @@ toolchain, so a rebuild recompiles only what changed.
 
 namespace FvtraceWasm.Build
 open System FvtraceWasm
+open Fvtrace (writeText)
 
 structure Config where
   /-- The package folder: `tools/wasm.lock`, `tools/wasm/`, `c/page_engine.c`. -/
@@ -99,13 +101,6 @@ def verified (marker dir : FilePath) (stamp : String) : IO Bool := do
   unless ← marker.pathExists do return false
   unless ← dir.isDir do return false
   return (← IO.FS.readFile marker) == stamp
-
-/-- `IO.FS.writeFile` leaves the last block to the handle's close, whose error nobody sees (a full
-disk cuts the file unnoticed): the flush reports it. -/
-def writeText (path : FilePath) (text : String) : IO Unit := do
-  let h ← IO.FS.Handle.mk path .write
-  h.putStr text
-  h.flush
 
 /-- Empties `dir` for a fresh fetch; its marker goes first, so a failure midway leaves no marker
 that vouches for a half-written folder. -/
@@ -304,6 +299,10 @@ def compile (cfg : Config) (t : Tools) (toolchain : String) (flags : Array Strin
     (env := t.env)
   return (obj, true)
 
+/-- The build's count line: per object, `true` = compiled now. -/
+def tally (runtime c : Nat) (built : Array Bool) : String :=
+  s!"{runtime} runtime + {c} C sources: {built.count true} compiled, {built.count false} reused"
+
 /-- What the page's loader names (`FvtraceWasm.Binary.requiredExports`, Emscripten spelling). -/
 def exportedFunctions : String := ",".intercalate (Binary.bridgeFunctions.map ("_" ++ ·))
 
@@ -435,8 +434,7 @@ def build (input : Config) : IO Unit := do
       compile cfg t toolchain cxxflags (rt / "src" / "runtime" / f)) ++
     cSources.map (compile cfg t toolchain cflags)
   let objs := built.map (·.1)
-  say s!"{rtFiles.length} runtime + {cSources.size} C sources: \
-    {(built.filter (·.2)).size} compiled, {(built.filter (!·.2)).size} reused"
+  say (tally rtFiles.length cSources.size (built.map (·.2)))
   -- Checked before it replaces anything: a module that breaks the contract leaves no output.
   let wasm := cfg.cache / "engine.wasm"
   writeAtomic wasm fun tmp => do

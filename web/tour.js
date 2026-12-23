@@ -147,7 +147,7 @@ const steps = [
         "Suggested experiments. Dry ones reuse existing data, code or proofs. Wet ones need new samples or bench work.",
       ),
       p(
-        "Each card counts the claims that change if the experiment succeeds or fails. Select one to see those claims, and to suppose an outcome that it lists.",
+        "Each card counts the claims that change if the experiment succeeds, and those that are not possible if it fails. Select one to see every change, and to suppose an outcome that it lists.",
       ),
     ],
   },

@@ -112,7 +112,7 @@ def reuseTests : TestM Unit := do
     [("WF-route", s!"/experiments/{t.experiments.length}")]
   checkEq "check: the outcome refusal names the source" (messages outcome)
     ["outcome \"I2\": an outcome cannot assume I2: it reuses O2, which must be verified; \
-      assert another fact instead, or remove this experiment"]
+      assert another fact instead"]
   checkEq "check: beside another success, the refusal says to leave the reuse out"
     (messages { outcome with
       experiments := t.experiments ++ [{ e with success := [("I2", .assumed), ("I4", .assumed)] }]
@@ -203,24 +203,21 @@ def tests : TestM Unit := do
     verified; "
   checkEq "check: a success's sole refused entry names what can take its place"
     (messagesOf assumedOutcome)
-    [refused ++ "set O2 to checked if this experiment verifies it, assert another fact instead, or \
-      remove this experiment"]
+    [refused ++ "set O2 to checked if this experiment verifies it, or assert another fact instead"]
   let e1 := fun (success : List (String × Status)) =>
     mapExperiment t "E1" fun e => { e with success }
   expect "check: repair: O2 at its route's verified status" (e1 [("O2", .checked)]) []
   expect "check: repair: another fact asserted instead" (e1 [("O4", .assumed)]) []
-  let withoutE1 := { t with experiments := (t.experiments.filter (·.id != "E1")).map fun e =>
-    { e with requires := e.requires.filter (· != "E1") } }
-  expect "check: repair: the experiment removed" withoutE1 []
+  let withoutE1 : Trace := { t with
+    experiments := (t.experiments.filter (·.id != "E1")).map fun e =>
+      { e with requires := e.requires.filter (· != "E1") } }
   checkEq "check: beside an allowed entry, the refused one can be left out"
     (messagesOf (e1 [("O2", .assumed), ("O4", .assumed)])) [refused ++ "leave O2 out"]
   checkEq "check: two refused entries cannot both be left out"
     (messagesOf (e1 [("O2", .assumed), ("EN2", .assumed)]))
-    [refused ++ "set O2 to checked if this experiment verifies it, assert another fact instead, or \
-        remove this experiment",
+    [refused ++ "set O2 to checked if this experiment verifies it, or assert another fact instead",
       "outcome \"EN2\": an outcome cannot assume EN2: facts of kind entailment must be verified; \
-        set EN2 to proved if this experiment verifies it, assert another fact instead, or remove \
-        this experiment"]
+        set EN2 to proved if this experiment verifies it, or assert another fact instead"]
   -- A recorded status: the ones the message lists are the ones the fact's route allows.
   for (route, listed) in [(Route.runtimeChecker, "open, tested or checked"),
       (.lean, "open, tested or proved"), (.refinement, "open, tested or proved"),

@@ -241,10 +241,11 @@ def writeTests : TestM Unit := do
     checkEq "write: a taken temporary name is left alone, the next free one is used"
       ((← IO.FS.readFile victim), (← IO.FS.readFile file), (← names.get), (← entries).toList)
       ("keep", "new", [], ["taken", "trace.json", "victim.txt"])
-    let result ← (Fvtrace.Replace.replaceFile file "newer" (pure "taken")).toBaseIO
-    check "write: no free temporary name leaves the file as it was"
-      ((result matches .error _) && (← IO.FS.readFile file) == "new" &&
-        (← IO.FS.readFile victim) == "keep")
+    names.set (List.replicate 8 "taken" ++ ["free"])
+    let result ← (Fvtrace.Replace.replaceFile file "newer" next).toBaseIO
+    check "write: eight taken temporary names leave the file as it was"
+      ((result matches .error _) && (← names.get) == ["free"] &&
+        (← IO.FS.readFile file) == "new" && (← IO.FS.readFile victim) == "keep")
     unlink (dir / "taken")
     IO.FS.writeFile (dir / "trace.json.fvtrace-tmp") "the user's own"
     Fvtrace.Replace.replaceFile file "second"

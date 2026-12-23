@@ -36,12 +36,13 @@ async function overlapsFrom(page, found = []) {
     const spot = document.querySelector(".tour-spot");
     const s = spot instanceof HTMLElement && !spot.hidden ? spot.getBoundingClientRect() : null;
     const c = document.querySelector(".tour-card")?.getBoundingClientRect();
+    const below = c ? innerHeight - c.bottom : -1;
     return {
       count: document.querySelector(".tour-count")?.textContent ?? "",
       title: document.querySelector("#tour-title")?.textContent ?? "",
       spot: s ? { top: s.top, left: s.left, bottom: s.bottom, right: s.right } : null,
       card: c ? { top: c.top, left: c.left, bottom: c.bottom, right: c.right } : null,
-      docked: innerWidth > 760 || (c !== undefined && innerHeight - c.bottom < 16),
+      docked: innerWidth > 760 || (below >= 0 && below < 16),
     };
   });
   const { spot, card: c } = step;

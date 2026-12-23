@@ -86,10 +86,12 @@ def quoted (s : String) : String :=
   let first := (s.take 64).toString
   if first.utf8ByteSize == s.utf8ByteSize then s!"\"{s}\"" else s!"\"{first}…\""
 
+/-- `validText` (D-text) in words. -/
+def textRule : String :=
+  "a character other than spaces and newlines, and no character below U+0020 except newlines"
+
 def text : Field String :=
-  checked validText "invalid-text" fun _ =>
-    "text must hold a character other than spaces and newlines, and no control character except \
-     newlines"
+  checked validText "invalid-text" fun _ => s!"text must hold {textRule}"
 
 def ident : Field String :=
   checked validId "invalid-id" fun s =>

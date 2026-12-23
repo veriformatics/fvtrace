@@ -234,8 +234,8 @@ def writeBundle (t : Trace) (project dir : System.FilePath) : IO (List String) :
       if let some parent := dest.parent then IO.FS.createDirAll parent
       copyFile real dest
   IO.FS.createDirAll (dir / "project")
-  Store.writeText (dir / "trace.json") body
-  Store.writeText (dir / "README.txt") <|
+  writeText (dir / "trace.json") body
+  writeText (dir / "README.txt") <|
     "This bundle holds an fvTrace trace and copies of the evidence files that it names.\n" ++
     "To see its claims, install fvtrace, then run this command in the folder `project`:\n\n" ++
     "    fvtrace serve --trace ../trace.json\n\n" ++

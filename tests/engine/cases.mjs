@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const root = new URL("../../", import.meta.url);
-const testsBin = fileURLToPath(new URL(".lake/build/bin/fvtrace-tests", root));
+export const testsBin = fileURLToPath(new URL(".lake/build/bin/fvtrace-tests", root));
 export const bin = fileURLToPath(new URL(".lake/build/bin/fvtrace", root));
 
 /** `fvtrace export --html` of the synthetic study, pinned in a temporary project + data folder:
@@ -167,16 +167,21 @@ const isProblem = (text) => {
   return !isJson(v) || "problem" in v;
 };
 
+/** The ids that an envelope lists under `key`. @param {string} envelope @param {string} key */
+export function listedIds(envelope, key) {
+  /** @type {unknown} */
+  const env = JSON.parse(envelope);
+  return isJson(env) ? records(env[key]).map((r) => String(r["id"])) : [];
+}
+
 /** One case's request sequence (`kernel.md` E-wasm): its what-ifs, then every one-click action, the
  * details of the items (experiments + claims at the recorded view, facts at a what-if the engine
  * accepts), refusals of each kind, and state carried across (back to recorded, repeats); a large
  * case samples three actions + three items of each kind.
  * @param {Case} c @returns {string[]} */
 export function requestsFor(c) {
-  /** @type {unknown} */
-  const env = JSON.parse(nativeAnswers(c.snapshot, [""])[0] ?? "null");
-  const ids = (/** @type {string} */ key) =>
-    isJson(env) ? records(env[key]).map((r) => String(r["id"])) : [];
+  const recorded = nativeAnswers(c.snapshot, [""])[0] ?? "null";
+  const ids = (/** @type {string} */ key) => listedIds(recorded, key);
   const few = (/** @type {string[]} */ xs) => (c.large ? xs.slice(0, 3) : xs);
   // Details at a what-if need one the engine accepts (a refused one answers a problem first).
   const candidates = c.specs.filter((x) => x !== "").slice(0, 8);
@@ -216,9 +221,7 @@ export const specOf = (env) =>
  * carry references alone, kernel.md V-env: the native engine expands them).
  * @param {string} snapshot */
 function actionSpecs(snapshot) {
-  /** @type {unknown} */
-  const env = JSON.parse(nativeAnswers(snapshot, [""])[0] ?? "null");
-  const actions = isJson(env) ? records(env["actions"]).map((a) => String(a["id"])) : [];
+  const actions = listedIds(nativeAnswers(snapshot, [""])[0] ?? "null", "actions");
   const expanded = nativeRequests(
     snapshot,
     actions.map((action) => req({ whatif: "", action })),

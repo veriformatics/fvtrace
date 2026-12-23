@@ -171,9 +171,10 @@ test("every answer of the server carries the same protective headers", async () 
   const { hash, port } = new URL(web.url);
   const token = new URLSearchParams(hash.slice(1)).get("token") ?? "";
   const json = { "Content-Type": "application/json" };
-  /** @param {string} method @param {string} path @param {Record<string, string>} [headers]
+  /** @param {string} method @param {string} path @param {Record<string, string>} headers
+   * @param {string} whatif
    * @returns {Promise<{ status: number | undefined, headers: http.IncomingHttpHeaders }>} */
-  const ask = (method, path, headers = {}) =>
+  const ask = (method, path, headers, whatif) =>
     new Promise((resolve, reject) => {
       const options = { host: "127.0.0.1", port, method, path, headers };
       const req = http.request(options, (res) => {
@@ -181,7 +182,7 @@ test("every answer of the server carries the same protective headers", async () 
         resolve({ status: res.statusCode, headers: res.headers });
       });
       req.on("error", reject);
-      req.end(method === "POST" ? JSON.stringify({ whatif: "" }) : undefined);
+      req.end(method === "POST" ? JSON.stringify({ whatif }) : undefined);
     });
   const protective = {
     "content-security-policy": [
@@ -208,7 +209,7 @@ test("every answer of the server carries the same protective headers", async () 
   );
   const admitted = { ...json, Authorization: `Bearer ${token}` };
   try {
-    /** @type {[number, string, string, Record<string, string>][]} */
+    /** @type {[number, string, string, Record<string, string>, string?][]} */
     const asked = [
       [200, "GET", "/", {}],
       [404, "GET", "/missing", {}],
@@ -217,11 +218,12 @@ test("every answer of the server carries the same protective headers", async () 
       [403, "POST", "/api/answer", json],
       [415, "POST", "/api/answer", { Authorization: admitted.Authorization }],
       [200, "POST", "/api/answer", admitted],
+      [400, "POST", "/api/answer", admitted, "O9=proved"],
       [409, "POST", "/api/answer", { ...admitted, "X-Fvtrace-View": "0" }],
     ];
     const got = await Promise.all(
-      asked.map(async ([, method, path, headers]) => {
-        const answer = await ask(method, path, headers);
+      asked.map(async ([, method, path, headers, whatif = ""]) => {
+        const answer = await ask(method, path, headers, whatif);
         const kept = Object.entries(answer.headers).filter(([name]) => !others.has(name));
         return { status: answer.status, headers: Object.fromEntries(kept) };
       }),

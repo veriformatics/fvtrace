@@ -9,6 +9,7 @@ import {
   cases,
   engineOfPage,
   exportedPage,
+  listedIds,
   nativeRequests,
   pageCase,
   requestsFor,
@@ -57,6 +58,8 @@ void test(`the exported page's engine answers every request as the native engine
       }
       const requests = requestsFor(c);
       const native = nativeRequests(c.snapshot, requests);
+      const recorded = native[requests.indexOf(JSON.stringify({ whatif: "" }))] ?? "null";
+      const listed = new Set(listedIds(recorded, "actions"));
       /** Each action expanded from the recorded view, with its envelope. @type {[string, string][]} */
       const expanded = [];
       requests.forEach((r, i) => {
@@ -85,8 +88,10 @@ void test(`the exported page's engine answers every request as the native engine
         )
           assert.match(want, /"schema": "fvtrace\.details\/1"/, `${c.name}: ${item}`);
         const action = asked["action"];
-        if (typeof action === "string" && asked["whatif"] === "" && !want.includes('"problem"'))
-          expanded.push([action, want]);
+        if (typeof action !== "string" || asked["whatif"] !== "" || !listed.has(action)) return;
+        // Two equal refusals of an action that the envelope lists would pass the comparison above.
+        assert.match(want, /"schema": "fvtrace\.evaluation\/2"/, `${c.name}: action ${action}`);
+        expanded.push([action, want]);
       });
       // V-action: each action's envelope = the envelope at the what-if it expands to.
       const specs = expanded.map(([, envelope]) => specOf(JSON.parse(envelope)));

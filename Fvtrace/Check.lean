@@ -212,9 +212,9 @@ def disallowedOutcome (keeps : Bool) (f : Fact) (st : Status) : String :=
       else s!"it reuses {f.instantiates.getD ""}, which must be verified"
     let repair := if keeps then s!"leave {f.id} out"
       else if f.route.ceiling.verified then
-        s!"set {f.id} to {f.route.ceiling.name} if this experiment verifies it, assert another \
-          fact instead, or remove this experiment"
-      else "assert another fact instead, or remove this experiment"
+        s!"set {f.id} to {f.route.ceiling.name} if this experiment verifies it, or assert \
+          another fact instead"
+      else "assert another fact instead"
     s!"an outcome cannot assume {f.id}: {why}; {repair}"
   else s!"{st.name} exceeds route {f.route.name}"
 

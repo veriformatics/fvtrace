@@ -70,7 +70,7 @@
             "tools/statement.sh",
             "Fvtrace.Spec.CheckAcceptsExactlyWellFormed"
           ],
-          "output": "d2d7b1455e24799b0cda725b6823e405bef4557ed2a6d3b3b444b99b250ced77"
+          "output": "69952bb769b99f9f849506975418e9cc6312ce7c686709ab11645393df4436b0"
         }
       },
       "trusts": [
@@ -112,7 +112,7 @@
             "tools/statement.sh",
             "Fvtrace.Spec.CheckViolationsSound"
           ],
-          "output": "279b0223d6b27c558fd0b7eac0ca4a6af078d49bdb8e349a27aa27e764d03a5e"
+          "output": "94d2c7690a9c91e0ed3a6a9be061da9f61ac153cddb12c2a2d2496d854e83090"
         }
       },
       "trusts": [
@@ -480,7 +480,7 @@
         "artifacts": [
           {
             "path": "Fvtrace/Receipt.lean",
-            "sha256": "c9cc512c5716e525b5f3b6c572883608e2e8546bbeff1366366adddd3f85cbf7",
+            "sha256": "0c82d4b595e5413b123b5428ef7a9648c0cabdb9158d3fab8a1712afd8c5c71d",
             "role": "code"
           },
           {

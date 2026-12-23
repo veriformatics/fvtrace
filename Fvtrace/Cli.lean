@@ -235,34 +235,29 @@ def logEntry (tg : Store.Target) (trace : System.FilePath) (at_ run id : String)
      | .ok r => if r.stderrTail.isEmpty then [] else [("stderr", .str r.stderrTail)]
      | .error _ => []))
 
-/-- Whether `log` ends inside a line: a command that died while it wrote left it there, and the
-next entry would join it, both unreadable. Read under a shared lock of its own handle, before the
-writer's lock: on Windows an exclusive lock keeps this process's other handles out too. -/
-def endsMidLine (log : System.FilePath) : IO Bool := do
-  unless ← Store.pathPresent log do return false
-  let h ← IO.FS.Handle.mk log .read
-  h.lock (exclusive := false)
-  try
-    let mut last : UInt8 := 10
-    repeat
-      let chunk ← h.read 1048576
-      if chunk.isEmpty then break
-      last := chunk[chunk.size - 1]!
-    return last != 10
-  finally
-    h.unlock
+/-- Reads `h` from its place to the end: whether that end lies inside a line. A command that died
+while it wrote a log entry left it there, and the next entry would join it, both unreadable. -/
+def endsMidLine (h : IO.FS.Handle) : IO Bool := do
+  let mut last : UInt8 := 10
+  repeat
+    let chunk ← h.read 1048576
+    if chunk.isEmpty then break
+    last := chunk[chunk.size - 1]!
+  return last != 10
 
 /-- Appends `entry` to the project's replay log, right after its run (an interrupted command
 keeps the events before it); `some why` = it could not. -/
 def appendLog (tg : Store.Target) (entry : Value) : IO (Option String) := do
   try
     tg.ensureEntry
-    let broken ← endsMidLine tg.logFile
-    let h ← IO.FS.Handle.mk tg.logFile .append
-    -- A line longer than the stream's buffer reaches the file in several writes, so commands
-    -- appending at once would interleave them: one exclusive lock per line.
+    -- `.append` makes the file but reads nothing; `.readWrite` reads it, then writes at its end.
+    discard <| IO.FS.Handle.mk tg.logFile .append
+    let h ← IO.FS.Handle.mk tg.logFile .readWrite
+    -- One exclusive lock over the look at the log's end + the line: commands that append at once
+    -- would each mend the same cut line, and interleave lines longer than the stream's buffer.
     h.lock
     try
+      let broken ← endsMidLine h
       h.putStr s!"{if broken then "\n" else ""}{entry.canonical}\n"
       h.flush
     finally
@@ -616,7 +611,7 @@ def review (env : Store.Env) (args : List String)
     | .error rc => return rc
   let some reviewer := p.value? "--reviewer" | return ← usageError "review needs --reviewer NAME"
   unless Decode.validText reviewer && (p.value? "--note").all Decode.validText do
-    return ← usageError "--reviewer and --note need text, without control characters"
+    return ← usageError s!"--reviewer and --note need {Decode.textRule}"
   let tg ← match ← target env p with
     | .ok t => pure t
     | .error rc => return rc
@@ -966,8 +961,8 @@ def installSkill (root : System.FilePath) : IO (Except String System.FilePath) :
   for (path, body) in FvtraceSkill.files do
     let dest := dir / path
     if let some parent := dest.parent then IO.FS.createDirAll parent
-    Store.writeText dest body
-  Store.writeText (dir / skillMarker) s!"fvtrace {version}\n"
+    writeText dest body
+  writeText (dir / skillMarker) s!"fvtrace {version}\n"
   return .ok dir
 
 def skillsSpec : Args.Spec :=

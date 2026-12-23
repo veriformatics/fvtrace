@@ -192,14 +192,16 @@ def evalTests : TestM Unit := do
     (xs.filter (field · "lights" == some (.num 1))).length n
   -- R_i takes the i % 4th cheapest effort + breaks its claim for even i; all light one claim.
   let breaking := fun (i : Nat) => field (xs.getD i .null) "breaks"
-  let ranked := (List.range 4).flatMap fun effort =>
-    (((List.range n).filter (· % 4 == effort)).map fun i => (s!"R{i}", i % 2 == 0)).mergeSort
+  let ranked := ["hours", "days", "weeks", "months"].zipIdx.flatMap fun (effort, k) =>
+    (((List.range n).filter (· % 4 == k)).map fun i => (s!"R{i}", i % 2 == 0, effort)).mergeSort
       fun a b => a.1 ≤ b.1
   check "eval-scale: experiments → cheaper effort first, then id"
-    (xs.map (field · "id") == ranked.map fun (id, _) => some (.str id))
+    ((xs.map fun x => (field x "id", field x "effort")) ==
+      ranked.map fun (id, _, effort) => (some (.str id), some (.str effort)))
     s!"{repr (xs.take 3)}"
   check "eval-scale: experiments → every even one breaks one claim, an odd one none"
-    (ranked.zipIdx.all fun ((_, even), at_) => breaking at_ == some (.num (if even then 1 else 0)))
+    (ranked.zipIdx.all fun ((_, even, _), at_) =>
+      breaking at_ == some (.num (if even then 1 else 0)))
   checkEq "eval-scale: experiments → each claim's plan = planned, conditional (the envelope)"
     ((items e "claims").filter fun c => (field c "plan").any fun p =>
       field p "result" == some (.str "planned") && field p "state" == some (.str "conditional")

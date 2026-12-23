@@ -156,7 +156,7 @@ Definitive code review of the implementation at `3a01d43` (code, tests, gates, c
 | B5 | `fvtrace serve` (+ `--token-file`, `--no-browser`): GUI, a what-if, details, tour, Diagrams \| Text; screenshots inspected, desktop + phone | H68 |
 | B6 | exported page (`file://`): recorded view, a stacked what-if, details; a bundle served by a colleague's `serve` | pass |
 | B7 | dev tools driven: `fast-gate.sh`, `ci-gate.sh`, `compare.sh`, `release.sh package\|check`, `mutate.mjs --list`, `vendor-hacl.sh --verify`, `pin-wasm.sh` + `pin-tool.sh` re-pin = no diff, `renovate.sh`, `wasm-repro.sh`, `gate-ledger.sh summary`, `.agent/spec-lint` | pass |
-| B8 | `bash tools/scale.sh --assert` on the reference host (P-bound + U-time) | unknown |
+| B8 | `bash tools/scale.sh --assert` on the reference host (P-bound + U-time) | pass: 225cf08 on the reference host, 3 runs per row, rc 0, "every graded run within its bounds"; 768 rows, 379 growth ratios, the highest 2.39 per doubling (bound 2.5) |
 | B9 | release workflow without a publish (`ci/release-*` dry run) + the re-check of `v0.1.0` | pass (dry run: gate 51302907540 + release 51302907293, all four platforms at 51327766800; v0.1.0 re-check 51307419536) |
 | B10 | fuzz campaign (`fuzz.yml`'s latest runs + one at the closing commit's engine) | unknown |
 | B11 | mutation credit: each tested file's last recorded campaign vs its changes since; a campaign over every uncredited change, each survivor ruled by a non-author | unknown |
@@ -200,6 +200,20 @@ Definitive code review of the implementation at `3a01d43` (code, tests, gates, c
 | `examples/fvtrace/trace.json:1016` C7 | r20 | H160 |
 | `README.md:267` other users | r20 | H158 |
 | `SECURITY.md:26` request bodies | r20 | pass: `Server.decide` answers before the body is read; a declared length past the cap meets the framing layer (`server.md` Routes), a chunked one the same limit while read |
+
+## Closing diff (3a01d43..64e9e86, one round; findings' lines at 64e9e86)
+
+Two `reviewer`s, the diff split by file: reviewer-25 = shipped code, its tests, texts (99 finding rows held against their acceptance: 88 hold, 11 reopened); reviewer-26 = gate, tools, CI, contracts (54: 47 hold, 7 reopened). Security left out of their briefs (H91, H155–H161 + the files they touch = MAIN). reviewer-24 = the mutation survivors' rulings (B11). Each finding's fix = checked by MAIN against its acceptance; no further round.
+
+| lens | shipped code (reviewer-25) | gate + tools (reviewer-26) |
+|---|---|---|
+| C | H182 H183 H185 | H162 H163 H164 H165 H166 H167 H168 H169 H170 H171 H172 H173 H174 H176 |
+| K | H184 | H166 H176 |
+| S | H181 H182 H187 H190 H191 H192 | H162 H163 H165 H166 H167 H168 H169 H170 H171 H172 H173 H174 H175 H176 |
+| V | H177 H178 H179 H180 H186 H188 H189 H193 | H162 H163 H164 H165 H166 H167 H168 H169 H170 H171 H172 H173 H174 H176 |
+| F | H183 H185 | H163 H165 H166 H167 H168 H171 H173 H176 |
+
+Register: an experiment that a link both selects and filters out keeps its details without a marked row = the view the user made before the reload (retired: both parts stay as the link says); a hard link to a data-folder file passes the own-file check by path = the user's own act on their own folder (retired).
 
 ## Findings
 
@@ -366,3 +380,35 @@ Definitive code review of the implementation at `3a01d43` (code, tests, gates, c
 | H159 | M5 S | minor | `.agent/contracts/kernel.md:64` | "argv + stderr tails live here alone (never in the trace, the envelope, a bundle or a page)": argv = the trace's own `replay.command`, in all four (MAIN, security) | text | fixed 04ccf94 |
 | H160 | M9 S | minor | `examples/fvtrace/trace.json:1016` | C7 says a page from another server on this computer can never read the claims; behind a login proxy a page at the same address can (README Sharing) (MAIN, security) | C7 names pages at another address; self-trace valid | fixed 04ccf94 |
 | H161 | M8 S | minor | `.agent/deferred.md:6` | pnpm 12.30.0 held by the release age although its notes carry a "Security" section: the user's ruling lets a security release in at once (`deps.md`) (MAIN, security) | pin = 12.30.0; full gate green | fixed 45e6cee |
+| H162 | B-C B-V B-S | minor | `tools/gate.sh:285` | the Node stages accept another Node than `.node-version`'s: the `tools` stage alone refused it, and the lean + e2e shards never run that stage (H57 reopened) (r26-F1) | each stage that runs Node refuses it; probe `node_version` | open |
+| H163 | B-C B-S B-V B-F | major | `tools/meta-lint.mjs:173` | a Lean suite whose only call sits in a comment counts as registered (r26-F2) | `-- fetchTests` in `Tests/Wasm.lean` → gate `spec` red; probe meta-lint-suite-comment | open |
+| H164 | B-C B-V | minor | `tools/gate.sh:294` | `FORCE_COLOR` in the caller's environment turns passing Node suites red: the skip count reads uncolored text (r26-F3) | `FORCE_COLOR=1` changes no verdict; probe node-colored | open |
+| H165 | B-C B-S B-V B-F | major | `tools/ci-gate.sh:152` | a CI run is asked for again although its red reached no ledger row or class (H35 reopened); a refused rerun read as "no runner in 4 attempts" (r26-F4, MAIN) | no rerun without the class; each cause named; probes ci-unrecorded, ci-runner-never | open |
+| H166 | B-C B-K B-S B-V B-F | major | `tools/workflow-lint.mjs:98` | `fanout` accepts `matrix.exclude` on a shard, `if: false` on the installed archive's check + the command inside other text (H40 reopened) (r26-F5) | each planted form fails `fanout` by name; every condition of the workflows on one list | open |
+| H167 | B-S B-V B-F | major | `tools/gate.sh:322` | a git listing that fails midway gives the engine stage a reusable key, `shell` + `lean-style` a partial selection; the locked packages sit outside the key (r26-F6 + register, MAIN's sweep) | a list cut short fails (`listed`); package.json + pnpm-lock.yaml in the key; probes fast-engine-key-cut, empty-shell, empty-lean-list | open |
+| H168 | B-S B-V B-F | major | `tools/install-lean.sh:27` | a poll that resumes past the bound sends neither TERM nor KILL, so the attempt runs on (r26-F7) | a 2.2 s poll gap on a 2 s budget → rc 124; probe install | open |
+| H169 | B-S B-V | minor | `tools/pin-tool.sh:33` | a second asset of a platform without a digest passes the count and lands in the lock as a malformed line (H48 reopened) (r26-F8) | refused by name, lock kept; probe pin-tool-no-digest | open |
+| H170 | B-S B-V | minor | `tools/renovate.sh:63` | a lookup without its record ends 5 (jq's), not 1 (H111 reopened) (r26-F9) | rc 1; probe renovate-lookup-empty reads it | open |
+| H171 | B-S B-V B-F | major | `tests/renovate/renovate.test.mjs:216` | the release-age check reads text values alone, so `null` (no age) passes (r26-F10) | any value but an age of 7 days or more fails; probe renovate-age-unset | open |
+| H172 | B-S B-V | minor | `tools/release.sh:25` | the words that mark mimalloc's license also sit in the HACL* notice, Apache's + musl's in others: one text passes for another (r26-F11, MAIN's sweep) | each text's words sit in it alone, checked; probe release-license-twice | open |
+| H173 | B-S B-V B-F | major | `tools/scale.sh:125` | a server row counts a memory, size or time reading whose instrument failed after printing (H115 reopened) (r26-F12) | the row fails; probes scale-bad-bytes, scale-bad-rss, scale-bad-wall | open |
+| H174 | B-S B-V | minor | `tools/compare.sh:96` | the listing of replays is compared without its `--json` form (r26-F13) | `verify --json` compared; a JSON-only difference named | open |
+| H175 | B-S | minor | `.claude/rules/fast.md:47` | the rule claims the 3 busiest processes; one born between two samples goes unseen (H118 reopened) (r26-F14) | the rule names the population that the script samples | open |
+| H176 | B-C B-K B-S B-V B-F | major | `tools/gate.sh:221` | `c-abi` compiles the fuzz driver against one of its four Lean targets (r26-F15) | every target of `tools/fuzz.sh`; probe c-abi-fuzz | open |
+| H177 | A-V | minor | `tests/engine/engine.test.mjs:87` | a listed action that both engines refuse leaves the comparison unseen (H6 reopened) (r25-F1) | every action that the recorded envelope lists must expand; planted refusal of `success:E1` → red | open |
+| H178 | A-V | minor | `tests/engine/loader.test.mjs:76` | the loader oracle reads the build tool's source, which the engine stage's skip key leaves out (H9 reopened) (r25-F2) | the oracle reads the compiled list through `fvtrace-tests`, whose bytes sit in the key | open |
+| H179 | A-V | minor | `tests/engine/loader.test.mjs:80` | the link check's imports are compared as loose words, so a wrong (module, name) pair passes (H11 reopened) (r25-F3) | pairs compared; a reversed pair → red | open |
+| H180 | A-V | minor | `tools/workflow-lint.mjs:287` | no check holds the campaign's fuzz targets to the replay's (H22 reopened) (r25-F4) | gate `fuzz` compares both lists; probe fuzz-campaign-targets | open |
+| H181 | A-S | minor | `Fvtrace/Cli.lean:619` | `review` and the trace errors say that no control character is allowed; D-text excludes those below U+0020 alone, and needs a character other than spaces (H15 + H152 reopened) (r25-F5) | one text (`Decode.textRule`) = D-text, in both messages + the skill | open |
+| H182 | A-C A-S | minor | `Fvtrace/Check.lean:216` | the repair "remove this experiment" leaves a dangling creator or prerequisite (H24 reopened) (r25-F6) | the message names only repairs that add no error; tests carry each out | open |
+| H183 | A-C A-F | minor | `Fvtrace/Cli.lean:260` | two commands that append after a cut log line both mend it: a blank line, `verify --log` rc 1 (H75 reopened) (r25-F7) | one lock over the look + the line; two appends after a cut line leave no blank one | open |
+| H184 | A-K | minor | `FvtraceWasm/Build.lean:105` | the flushed text writer stands twice (r25-F8) | one definition, `Fvtrace.writeText` | open |
+| H185 | A-C A-F | minor | `web/app.js:1031` | a control that a redraw takes out and puts back loses the keyboard focus (r25-F9) | a new group of claims leaves the focus on the claim; e2e "moves its card" | open |
+| H186 | A-V | minor | `tests/engine/corpus.test.mjs:88` | the corpus check misses engine output without a line end (r25-F10) | each write counted; probe engine-panic-corpus | open |
+| H187 | A-S | minor | `c/page_engine.c:4` | the bridge's comment says that a command line carries a NUL (H21 reopened) (r25-F11) | the comment states the reason that holds | open |
+| H188 | A-V | minor | `Tests/Scale.lean:198` | the order check no longer reads each experiment's effort (r25-F12) | effort compared beside each id; a constant effort → red | open |
+| H189 | A-V | minor | `tests/e2e/gui.spec.js:44` | a tour card below the screen counts as docked (H129 reopened) (r25-F13) | the card ends 0–16 px above the lower edge; a card 100 px below → red | open |
+| H190 | A-S | minor | `web/tour.js:150` | the tour says that a card counts every claim that a failure changes; it counts those that become not possible (H143 reopened) (r25-F14) | the sentence = kernel.md's lights + clears + lowers \| breaks | open |
+| H191 | A-S | minor | `tests/e2e/responsive.spec.js:993` | a test title claims 140,000 questions; the page gets 200, `dom.js` 140,000 children (r25-F15) | the title names both checks | open |
+| H192 | A-S | minor | `.claude/rules/server.md:19` | the rule claims the exact header set on every status; 400 was never asked, 413 + 500 cannot be here (r25 pointer) | 400 joins the matrix; the rule lists the statuses held | open |
+| H193 | A-V | minor | `Tests/Cli.lean:244` | eight temporary names, five shown build failures + the compiled \| reused counts stand unproved by a test (mutants S21, S26, S29; ruled specified by reviewer-24) | a test per mutant, each red on it | open |

@@ -620,6 +620,25 @@ def boundaryTests : TestM Unit := withFixture fun f => do
   check "notices boundary: concurrent appends keep one whole line per event"
     (lines.length == 72 && ids.length == 72 && ids.eraseDups.length == 72)
     s!"lines={lines.length} parsed={ids.length}"
+  -- Two commands after a line that a dead one cut short: one of them mends it. A reader's lock
+  -- holds both back until each has begun.
+  let cut : Store.Target := { tg with entry := f.dir / "cut" }
+  let whole := (entry 9 9).canonical
+  IO.FS.createDirAll cut.entry
+  IO.FS.writeFile cut.logFile whole
+  let reader ← IO.FS.Handle.mk cut.logFile .read
+  reader.lock (exclusive := false)
+  let menders ← (List.range 2).mapM fun w =>
+    IO.asTask (prio := .dedicated) (Cli.appendLog cut (entry w 0))
+  IO.sleep 300
+  reader.unlock
+  for t in menders do
+    check "notices boundary: an append after a cut line succeeds" ((← IO.wait t) matches .ok none)
+  let mended := (← readIf cut.logFile).splitOn "\n"
+  check "notices boundary: two appends after a cut line leave three whole lines, none blank"
+    (mended.length == 4 && mended.head? == some whole && mended.getLast? == some "" &&
+      ((mended.drop 1).take 2).all fun l => [entry 0 0, entry 1 0].any (·.canonical == l))
+    s!"{mended.map (·.length)}"
   -- A blank physical line is no entry: counted, rc 1, its neighbours kept.
   let one := f.setCommand f.pinned ["out:output.bin"]
   write f.trace one

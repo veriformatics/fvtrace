@@ -381,3 +381,24 @@ Json incompetent = 20 compile-time refusals, each elaborated alone: index proofs
 | proofs once each (52716ee) | kernel (proofs) | the 27 Spec claims, unchanged | `tools/trust.sh`: every kernel, 12 of 12 statement replays |
 | texts + replay recipe (b7ddf24) | docs | README, skill, example, schema, spec | a Nat → Int change: old recipe passed, new one fails |
 | unread instances (225cf08) | kernel (cleanup) | late.md Cleanup (dead code) | 37 → 0 instances that no binary, proof or test reads |
+| mutation survivors (64e9e86, H193) | kernel (tests) | `Decode.quoted`; § Replay Log; `Build.parallel` + `tally`; `Replace` | 8 + 3 mutants killed; table below |
+| closing diff, shipped code (H177–H192) | kernel | `kernel.md` WF-route, D-text, § Replay Log, E-wasm, U-access | each red on its plant: commit body; Tests/Notices two appends after a cut line; e2e "moves its card" |
+| closing diff, gate + tools (H162–H176) | kernel (gate) | `ops.md`, `ci.md`, `release.md`, `deps.md`, `fast.md` | reviewer-26's 15 red commands; 27 new or tightened probes |
+
+## Mutation credit (closing campaign: every tested line that this review changed)
+
+264 mutants at e776851 (command, stub + areas = body of 64e9e86): 219 killed by the suites as they stood, 8 by 64e9e86's tests, 5 incompetent (Replace :41–42 patterns, Check :385 proofs), Json :317 `<` | `32` | `&&` = the equivalents ruled above at :311, 29 ruled by reviewer-24 (non-author; places + bases = `.agent/archive/review-code-2/reviewer-24.md`):
+
+| file | mutants (left) | survivors (place at e776851) | ruling |
+|---|---|---|---|
+| `Fvtrace/Cli.lean` | 28 (4) | :244 lock kind; :248 chunk size; :1064 `8`; :1065 `0` | :244 specified, then gone with its line (the look at the log's end sits under the writer's lock, H183); the rest equivalent |
+| `Fvtrace/Check.lean` | 26 (7) | :361 :363 :367 :373 :374 :378 :387 | equivalent (every index in bounds; walk marks read against 0 + 1 alone) |
+| `Fvtrace/Evaluate.lean` | 8 (2) | :132 :137 | equivalent (marks as long as the list) |
+| `Fvtrace/Engine.lean` | 4 (1) | :418 `≤` | equivalent (no two overrides share a fact) |
+| `Fvtrace/Replay.lean` | 13 (5) | :48 ×3, :49, :53 | equivalent (at most 3 bytes before the cut; no scalar spans the byte that differs) |
+| `Fvtrace/Replace.lean` | 5 (2) | :33 `8`; :48 `8` | :33 open (the name is short + random, no length given); :48 **specified** (8 tries) → Tests/Cli "eight taken temporary names" |
+| `Fvtrace/Store.lean` | 22 (3) | :120 :155 :156 | equivalent (the shipped callers set the field; each path has a parent + a name) |
+| `Fvtrace/Server.lean` | 3 (1) | :35 | equivalent (the one shipped caller sets the field) |
+| `FvtraceWasm/Build.lean` | 8 (4) | :87 `5`; :159 `16`; :206 `12`; :439 `!` | :206 open (a progress line's width); :87 **specified** → Tests/Wasm "first five shown"; :439 **specified** → Tests/Wasm `tally`; :159 **specified**, killed by `tools/release.sh package` (rc 1: no such folder; every CI run packages) |
+
+Lines that the closing fixes wrote (9 mutants: Cli 6, Build 3): 7 killed; Cli :243 chunk size = equivalent as :248 above; Build :300 `true` specified ("compiled now") → Tests/Wasm "compiled once, then its object is reused".

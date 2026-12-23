@@ -175,6 +175,13 @@ def pureTests : TestM Unit := do
     (Build.linkerWarnings (warned ++ "\n>>> defined as () -> i32 in Init_System_IO.o\n")) [warned]
   checkEq "wasm: linker output without a warning reports none"
     (Build.linkerWarnings "cache:INFO: generating system library\n") []
+  checkEq "wasm: the count line tells compiled objects from reused ones"
+    (Build.tally 1 2 #[true, false, false]) "1 runtime + 2 C sources: 1 compiled, 2 reused"
+  let failed ← (Build.parallel ((Array.range 6).map fun i =>
+    (throw (IO.userError s!"e{i + 1}") : IO Unit))).toBaseIO
+  checkEq "wasm: every failed step is counted, the first five shown"
+    (match failed with | .error e => toString e | .ok _ => "no failure")
+    "fvtrace-wasm: 6 step(s) failed:\ne1\ne2\ne3\ne4\ne5"
 
 /-- Fetched-input markers: one counts only beside its folder; replacing the folder removes it
 first, so a failed refresh leaves no marker vouching for a half-written folder. -/
@@ -374,6 +381,17 @@ while [ $# -gt 0 ]; do [ \"$1\" = -c ] && printf '/* C */' >\"$2\"; shift; done"
     let again ← Build.initC cfg
     check "wasm: a missing module's C is generated again, alone"
       ((← again.allM fun c => c.pathExists) && (← IO.FS.readFile calls) == "x")
+    let python ← script dir "python-stub"
+      "while [ \"$1\" != -o ]; do shift; done; echo object >\"$2\""
+    let tools : Build.Tools :=
+      { python := python.toString, emcc := "emcc.py", emxx := "em++.py", env := #[] }
+    let src := dir / "source.c"
+    IO.FS.writeFile src "int x;\n"
+    IO.FS.createDirAll (cfg.cache / "obj")
+    let compile := Build.compile cfg tools "toolchain" #["-O2"] src
+    let (object, first) ← compile
+    checkEq "wasm: a source is compiled once, then its object is reused"
+      (first, (← object.pathExists), (← compile)) (true, true, (object, false))
 
 /-- The archive check on a planted file (SHA-256 over FFI: native suite). -/
 def nativeTests : TestM Unit := do

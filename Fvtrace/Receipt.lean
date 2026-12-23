@@ -111,7 +111,7 @@ def Cache.load (file : System.FilePath) : IO Cache := do
 
 def Cache.save (c : Cache) (file : System.FilePath) : IO Unit := do
   if let some dir := file.parent then IO.FS.createDirAll dir
-  Store.writeText file (Cache.toJson c).canonical
+  writeText file (Cache.toJson c).canonical
 
 /-! ## Binding -/
 

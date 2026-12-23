@@ -1,6 +1,7 @@
 import Fvtrace.Decode
 import Fvtrace.Digest
 import Fvtrace.Json
+import Fvtrace.WriteText
 
 /-!
 # Where fvTrace keeps its files
@@ -43,13 +44,6 @@ def pathPresent (path : System.FilePath) : IO Bool := do
   catch e =>
     if e matches .noFileOrDirectory .. then return false
     throw e
-
-/-- `IO.FS.writeFile` leaves the last block to the handle's close, whose error nobody sees (a full
-disk cuts the file unnoticed): the flush reports it. -/
-def writeText (path : System.FilePath) (body : String) : IO Unit := do
-  let h ← IO.FS.Handle.mk path .write
-  h.putStr body
-  h.flush
 
 /-- Per user and machine: entries are keyed by absolute paths, so a roaming profile would only
 carry orphans. -/

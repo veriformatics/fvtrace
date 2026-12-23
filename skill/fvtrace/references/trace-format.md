@@ -1,6 +1,6 @@
 # Trace format (`"fvtrace": 1`)
 
-`fvtrace schema` prints the full JSON Schema. Ids match `^[A-Za-z][A-Za-z0-9_.-]{0,63}$` and are unique across the trace. A text holds at least one character that is not a space or a newline. It contains no control characters except newlines. The arrays `experiments`, `exclusions`, `waivers`, `artifacts`, `trusts` and `requires` may be absent. An absent array is empty. Every other array is required. Never write `null`.
+`fvtrace schema` prints the full JSON Schema. Ids match `^[A-Za-z][A-Za-z0-9_.-]{0,63}$` and are unique across the trace. A text holds at least one character that is not a space or a newline. It contains no character below U+0020 except newlines. The arrays `experiments`, `exclusions`, `waivers`, `artifacts`, `trusts` and `requires` may be absent. An absent array is empty. Every other array is required. Never write `null`.
 
 ```
 {

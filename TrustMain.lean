@@ -281,7 +281,8 @@ def capabilityAllowlist : List (Name × List String) :=
    (`Fvtrace.Replay, ["process"]),
    (`Fvtrace.Server, ["network"]),
    (`Fvtrace.Session, ["read"]),
-   (`Fvtrace.Store, ["environment", "read", "write"])]
+   (`Fvtrace.Store, ["environment", "read", "write"]),
+   (`Fvtrace.WriteText, ["write"])]
 
 /-- (module, capability) ↦ the definitions that use it, over every project module that
 `import Fvtrace` loads (the embedded files' modules included). -/

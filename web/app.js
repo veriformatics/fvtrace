@@ -1012,8 +1012,8 @@ function renderScenario(
 }
 
 /**
- * Runs `redraw`, then hands the focus of a control that it replaced to the control's
- * successor (U-access: focus stays on its item): the same key in the same part of the page, its row
+ * Runs `redraw`, then gives a control that it moved (taken out + put back, which drops the
+ * focus) its focus again, and hands the focus of one that it replaced to the control's successor (U-access: focus stays on its item): the same key in the same part of the page, its row
  * mounted first when a long list no longer shows it; without a successor, the details panel keeps
  * the reader's place. The page scrolls to the focus only where it was in view.
  * @param {() => void} redraw
@@ -1028,10 +1028,10 @@ function keepFocus(redraw) {
   // An id can stand more than once in one part (the details name a fact in several lists).
   const nth = keyed(region, key).indexOf(el);
   redraw();
-  if (el.isConnected) return;
+  if (el === document.activeElement) return;
   if (!keyed(region, key).length) mountKeyed(region, key);
   const next = keyed(region, key);
-  const heir = next[nth] ?? next[0];
+  const heir = el.isConnected ? el : (next[nth] ?? next[0]);
   if (heir instanceof HTMLElement) heir.focus({ preventScroll });
   else if (region.id === "inspector") region.focus({ preventScroll: true });
 }

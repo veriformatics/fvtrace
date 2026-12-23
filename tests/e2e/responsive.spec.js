@@ -990,7 +990,28 @@ test("details that arrive leave the keyboard focus on its item", async ({ page }
   await expect(late).toBeFocused();
 });
 
-test("a list past what one call takes as arguments still draws (140,000 questions)", async ({
+test("a control keeps the keyboard focus when a new group of claims moves its card", async ({
+  page,
+}) => {
+  const served = await serveFvtrace();
+  web = served;
+  await page.goto(web.url);
+  const button = card(page, "C1").locator('[data-key="claim:C1"]').first();
+  await button.focus();
+  await expect(button).toBeFocused();
+  // C2 becomes an overlooked claim: its group joins the board, and every group is placed anew.
+  const { trace, write } = await record(served);
+  item(trace, "claims", "C2")["latent"] = true;
+  await write();
+  await page.evaluate(() => {
+    location.hash = "whatif=O2%3Dchecked";
+  });
+  await expect(page.locator("#scenario-text")).toContainText("suppose O2");
+  await expect(page.locator("#board .group")).toHaveCount(3);
+  await expect(button).toBeFocused();
+});
+
+test("140,000 children draw, more than one call takes; 200 questions scroll in their own bar", async ({
   page,
 }) => {
   web = await serveFvtrace("synthetic", (t) => {

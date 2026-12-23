@@ -1,7 +1,7 @@
 /* The exported page's engine entry: shipped as WebAssembly alone (fvtrace-wasm, kernel.md E-build),
    linked with the Lean C of Fvtrace.Snapshot's import closure; the fuzz target `page` compiles it
-   natively under sanitizers (tools/fuzz.sh). Strings cross as (pointer, byte length): a NUL inside a
-   what-if must reach Lean as it does from the command line. */
+   natively under sanitizers (tools/fuzz.sh). Strings cross as (pointer, byte length): a
+   request may hold a NUL, which a C string (and so a command line) cannot. */
 #include <lean/lean.h>
 #include <stdlib.h>
 #include <string.h>
