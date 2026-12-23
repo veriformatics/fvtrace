@@ -115,6 +115,24 @@ async function focusRings(page, n, acc = { bare: [], seen: new Set() }) {
   return focusRings(page, n - 1, acc);
 }
 
+/** Mounts every row of the page's lists: brings the first end with rows beyond it into view, again
+ * and again (a list mounts more as its end comes near; an end jumped past stays as it is).
+ * @param {import("@playwright/test").Page} page */
+const mountAll = (page) =>
+  expect
+    .poll(
+      () =>
+        page.evaluate(() => {
+          const ends = [...document.querySelectorAll(".lazy-end:not([hidden])")].filter(
+            (end) => end.getClientRects().length > 0,
+          );
+          ends[0]?.scrollIntoView({ block: "center", behavior: "instant" });
+          return ends.length;
+        }),
+      { timeout: 60_000 },
+    )
+    .toBe(0);
+
 /** How far the page reaches past the viewport's right edge (CSS px; ≤ 0 = it fits).
  * @param {import("@playwright/test").Page} page */
 const sideways = (page) =>
@@ -373,20 +391,26 @@ test.describe("the synthetic study", () => {
   });
 
   // UI floor (.agent/law/design.md): responsive to mobile = no phone view scrolls sideways.
+  // The CPU throttled as on a slow phone (or a loaded host), where each 8 ms mounting step holds one
+  // card: only what `mountAll` brings near is there to press or to measure.
   test("a phone shows every view without sideways scrolling", async ({ page }) => {
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: 6 });
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(web.url);
     await card(page, "C1").waitFor();
+    await mountAll(page);
     const views = [["diagrams", await sideways(page)]];
     await page.getByRole("button", { name: "Suppose O2 checked" }).first().click();
     await expect(page.locator("#scenario-text")).toContainText("Showing a what-if");
+    await mountAll(page);
     views.push(["what-if", await sideways(page)]);
     await card(page, "C1").getByRole("button", { name: "C1", exact: true }).click();
-    await expect(page.locator("#inspector").getByRole("heading", { level: 2 })).not.toHaveText(
-      "Select a claim, a fact or an experiment",
-    );
+    await expect(page.locator("#inspector")).toHaveAttribute("data-details", "ready");
+    await mountAll(page);
     views.push(["details", await sideways(page)]);
     await page.getByRole("button", { name: "Text", exact: true }).click();
+    await mountAll(page);
     views.push(["text", await sideways(page)]);
     expect(views.filter(([, px]) => Number(px) > 0)).toEqual([]);
   });
