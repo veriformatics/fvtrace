@@ -251,9 +251,15 @@ def writeTests : TestM Unit := do
       ((← IO.FS.readFile file), (← IO.FS.readFile (dir / "trace.json.fvtrace-tmp")),
         (← entries).toList)
       ("second", "the user's own", ["trace.json", "trace.json.fvtrace-tmp", "victim.txt"])
-    let long := dir / "".pushn 'n' 250
-    Fvtrace.Replace.replaceFile long "long"
-    checkEq "write: a name near the folder's limit is written" (← IO.FS.readFile long) "long"
+    -- More than one write's worth, with bytes outside ASCII: all of it, at its size in bytes.
+    let large := "é".pushn 'x' 3000000 ++ "é"
+    Fvtrace.Replace.replaceFile file large
+    check "write: a large body arrives whole" ((← IO.FS.readFile file) == large)
+    -- Windows refuses a path past MAX_PATH (260) whatever writes it.
+    unless System.Platform.isWindows do
+      let long := dir / "".pushn 'n' 250
+      Fvtrace.Replace.replaceFile long "long"
+      checkEq "write: a name near the folder's limit is written" (← IO.FS.readFile long) "long"
     let alias := dir / "alias.json"
     let linked ← symlink file alias
     Fvtrace.Replace.replaceFile alias "through"
@@ -275,7 +281,7 @@ def writeTests : TestM Unit := do
                     group := { read := true, write := true }, other := { read := true } })] do
         IO.setAccessRights file rights
         let tmp := dir / "mode-probe"
-        Fvtrace.Replace.createLike tmp file
+        Fvtrace.Replace.writeNew tmp file "temporary"
         let atOnce ← hasMode tmp mode
         IO.FS.removeFile tmp
         Fvtrace.Replace.replaceFile file mode

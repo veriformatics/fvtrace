@@ -293,7 +293,8 @@ probe_trust_replays() {
 probe_capability() {
     # Capabilities (fvtrace-trust), each planted in a module without them: a file read, a handle
     # opened with a mode passed in as a value, a socket (its Lean name moved between releases), a
-    # temporary file, a C function of the project's own, an OS primitive on no list, a listed
+    # temporary file, an environment variable in a module that reads the local time (whose library
+    # code reads one), a C function of the project's own, an OS primitive on no list, a listed
     # capability no definition uses.
     # plant MODULE CODE [IMPORT]
     plant() {
@@ -312,6 +313,8 @@ probe_capability() {
     caught trust-capability-socket Export network plantedSocket
     plant Server 'def plantedTemp : IO System.FilePath := return (← IO.FS.createTempFile).2'
     caught trust-capability-temp Server write plantedTemp
+    plant Cli 'def plantedEnv : IO (Option String) := IO.getEnv "HOME"'
+    caught trust-capability-env Cli environment plantedEnv
     plant Server '@[extern "system"] opaque plantedSystem (cmd : @& String) : IO UInt32'
     caught trust-capability-extern Server 'C system' plantedSystem
     plant Server 'def plantedHost : IO String := Std.Internal.UV.System.osGetHostname'

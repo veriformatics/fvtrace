@@ -554,18 +554,15 @@ def duplicateTests : TestM Unit := withFixture fun f => do
 
 /-- Replays may edit the draft: a notice write must preserve that external edit + the log. -/
 def refusalTests : TestM Unit := withFixture fun f => do
-  -- `review` writes through the same guard: the trace it read is not the one there now.
-  let read ← match decodeTrace (← IO.FS.readBinFile f.trace) with
-    | .ok t => pure t
-    | .error _ => throw (IO.userError "the fixture does not decode")
-  let tg : Store.Target := { trace := f.trace, project := f.project, entry := f.entry }
-  write f.trace (put f.pinned "questions" (some (.arr [])))
-  let edited ← IO.FS.readFile f.trace
-  let result ← (Cli.writeOver "review" tg true read (← Receipt.review read "R" none)).toBaseIO
+  -- An edit between `review`'s read + its write wins too.
+  let edited := (put f.pinned "questions" (some (.arr []))).canonical
+  let (rc, out, err) ← capture (Cli.withIOErrors (Cli.review { home := f.home, cwd := f.project }
+    ["--reviewer", "R", "--trace", f.trace.toString] fun t reviewer note => do
+      IO.FS.writeFile f.trace edited
+      Receipt.review t reviewer note))
   check "notices refusal: a review never replaces a trace changed since it was read"
-    ((match result with
-      | .error e => count (toString e) "changed while fvtrace review ran" == 1
-      | .ok _ => false) && (← IO.FS.readFile f.trace) == edited)
+    (rc == 2 && out.isEmpty && count err "changed while fvtrace review ran" == 1 &&
+      (← IO.FS.readFile f.trace) == edited) (out ++ err)
   for mode in ["pin", "verify"] do
     let value := f.setCommand f.pinned [s!"put:{f.trace}", "exit:7"]
     write f.trace value

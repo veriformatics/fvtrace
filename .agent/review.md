@@ -190,6 +190,16 @@ Definitive code review of the implementation at `3a01d43` (code, tests, gates, c
 
 | pointer | from | ruling |
 |---|---|---|
+| `tools/gate.sh:311` audit | r13 r14 | pass: an advisory report without `advisories` = red (probe `audit`); no Lake package; Emscripten, HACL* + the Lean toolchain have no advisory feed here → their pins move by Renovate + `deps.md` |
+| `tools/gate.sh:334` secrets, workflows | r13 r14 | pass: history (merges too) + working files, a list git cannot read = red (`pipefail`), no network validation of a hit |
+| `TrustMain.lean:170` capability audit | r13 r14 | H155 |
+| `Fvtrace/Cli.lean:184` temporary file | r9 r10 | H91 H156 H157 |
+| `Fvtrace/Cli.lean:219` re-read, then write | r8 | accepted: a trace edited within the milliseconds between the comparison + the rename is replaced; no lock binds the user's editor (kernel.md § Replay, Notice: "changed since the command read it") |
+| `.agent/contracts/kernel.md:64` replay log | r2 r8 r21 | H158 (its reach) + H159 (its text) |
+| `.agent/deferred.md:6` held releases | r16 | H161 |
+| `examples/fvtrace/trace.json:1016` C7 | r20 | H160 |
+| `README.md:267` other users | r20 | H158 |
+| `SECURITY.md:26` request bodies | r20 | pass: `Server.decide` answers before the body is read; a declared length past the cap meets the framing layer (`server.md` Routes), a chunked one the same limit while read |
 
 ## Findings
 
@@ -268,32 +278,32 @@ Definitive code review of the implementation at `3a01d43` (code, tests, gates, c
 | H71 | M13 S | minor | `.agent/spec.md:53` | a ruled label row that carries the verdict symbol also says "no verdict symbol in the head" (r21-F16) | text: no separate symbol outside the chip | open |
 | H72 | M13 L-testing3 | minor | `tools/meta-lint.mjs:69` | `units.md` can lose the property-test audit + mutation credit sections unseen (r21-F11) | probe `meta_lint` | fixed 076ef27 |
 | H73 | M4 K | minor | `Tests/Server.lean:32` | a problem decoder twice, one 421 check twice, one cache-miss arm twice (`Server.lean:176`), experiment lists built twice for a batch (`Evaluate.lean:301`) (r7-F1, r7-F14, r8-F1, r10-F2: the replay-log failure policy twice, `Cli.lean:468,577`) | one each | open |
-| H74 | M4 M5 C | major | `Fvtrace/Session.lean:37` | a trace named at the project's own `cache.json` or `replays.log` is overwritten or appended to (r7-F3) | refused before any write; Tests/CliStore | fixed pending |
-| H75 | M4 C F | major | `Fvtrace/Cli.lean:255` | an append after a log line without a line end joins two events, both unreadable (r7-F4, r8-F4) | Tests/Notices case | fixed pending |
-| H76 | M4 S | minor | `Fvtrace/Cli.lean:360` | "running …" reaches a file only after the replay ran (r7-F5) | flush; Tests | fixed pending |
+| H74 | M4 M5 C | major | `Fvtrace/Session.lean:37` | a trace named at the project's own `cache.json` or `replays.log` is overwritten or appended to (r7-F3) | refused before any write; Tests/CliStore | fixed e973c80 |
+| H75 | M4 C F | major | `Fvtrace/Cli.lean:255` | an append after a log line without a line end joins two events, both unreadable (r7-F4, r8-F4) | Tests/Notices case | fixed e973c80 |
+| H76 | M4 S | minor | `Fvtrace/Cli.lean:360` | "running …" reaches a file only after the replay ran (r7-F5) | flush; Tests | fixed e973c80 |
 | H77 | M4 C | minor | `Fvtrace/Server.lean:194` | a refused action answers 400 to a request that names another view, V-serve says 409 (r7-F6, r8-F5) | Tests/Server | open |
-| H78 | M4 C F | major | `Fvtrace/Cli.lean:1169` | `--host 0:0:0:0:0:0:0:1` prints a link whose `Host` the server refuses (r7-F7) | the address as browsers write it; Tests | fixed pending |
+| H78 | M4 C F | major | `Fvtrace/Cli.lean:1169` | `--host 0:0:0:0:0:0:0:1` prints a link whose `Host` the server refuses (r7-F7) | the address as browsers write it; Tests | fixed e973c80 |
 | H79 | M4 S | minor | `.claude/rules/lean.md:26` | an artifact whose metadata reads but whose bytes do not = an I/O error (rc 2), the rule says stale (r7-F8, r8-F6, r9-F5, r10-F8) | rule + contract text; a test | open |
 | H80 | M4 V | minor | `Tests/Notices.lean:120` | the notice round trip, the batch payload, a notice-only or evidence-only edit + a reuse's source reach no oracle (r7-F9, F10, F11, F12, r8-F12) | each planted mutant killed | open |
 | H81 | M4 S | minor | `.agent/contracts/kernel.md:64` | "argv + stderr tails live here alone" vs the trace's `replay.command`; `units.md:53,289` (r7-F13) | texts | open |
 | H82 | M4 V L-server7 | minor | `Fvtrace/Server.lean:64` | no check holds the handler's response headers (r7-F15, r8-F11) | e2e access.spec | open |
 | H83 | M4 V L-server9 | minor | `tests/e2e/fvtrace-server.js:31` | no check holds the e2e server's cleanup (r7-F16) | a lifecycle check that fires | open |
-| H84 | M4 C | minor | `Fvtrace/Cli.lean:522` | `verify --log --json` names a linked log by its alias (r8-F7, r10-F6) | real path; Tests | fixed pending |
+| H84 | M4 C | minor | `Fvtrace/Cli.lean:522` | `verify --log --json` names a linked log by its alias (r8-F7, r10-F6) | real path; Tests | fixed e973c80 |
 | H85 | M4 M10 C F | major | `web/app.js:671` | a card kept across a what-if never asks again for the exclusions it names (r8-F8, r18-F3, r19-F12) | e2e | open |
 | H86 | M4 M10 C F | major | `web/app.js:679` | a 409 view on a card's request, or a what-if refused after an edit, leaves the old view on screen (r8-F9, r18-F2: a pair request drops a record problem; r18-F1: a what-if the record now refuses stays with its verdict) | e2e | open |
 | H87 | M4 L-lean11 | minor | `.claude/rules/lean.md:25` | `given` is no keyword in Lean 4.37 (r8-F10) | text | open |
-| H88 | M4 C F | major | `Fvtrace/Receipt.lean:74` | a project at `/` reads every artifact as outside: a wrong verdict (r8-F13) | Tests/Receipt | fixed pending |
-| H89 | M5 M12 S F | minor | `Fvtrace/Cli.lean:117` | usage lines show options the command refuses together as independent: `skills install --agent` + `--dir`, `claims --question` + `--json` (r9-F1, r10-F4, r20-F5) | the usage texts name the choice; test: each refused pair reads `\|` in its usage | fixed pending |
-| H90 | M5 V | minor | `Tests/CliStore.lean:221` | the test "--question shows that question alone" runs on a usage error: empty output passes it (r9-F2, r10-F7) | a two-question trace: rc 0, the asked question + its claim, the other absent | fixed pending |
+| H88 | M4 C F | major | `Fvtrace/Receipt.lean:74` | a project at `/` reads every artifact as outside: a wrong verdict (r8-F13) | Tests/Receipt | fixed e973c80 |
+| H89 | M5 M12 S F | minor | `Fvtrace/Cli.lean:117` | usage lines show options the command refuses together as independent: `skills install --agent` + `--dir`, `claims --question` + `--json` (r9-F1, r10-F4, r20-F5) | the usage texts name the choice; test: each refused pair reads `\|` in its usage | fixed e973c80 |
+| H90 | M5 V | minor | `Tests/CliStore.lean:221` | the test "--question shows that question alone" runs on a usage error: empty output passes it (r9-F2, r10-F7) | a two-question trace: rc 0, the asked question + its claim, the other absent | fixed e973c80 |
 | H91 | M5 M6 C F | major | `Fvtrace/Cli.lean:188` | a trace or page write deletes a file of the user's named `<name>.fvtrace-tmp` beside it; a 250-byte name cannot be written (r9-F3, r10-F3) | test: the sibling keeps its bytes; a 250-byte trace name is written | fixed 04ccf94 |
-| H92 | M5 C F | minor | `Fvtrace/Cli.lean:887` | `eval --details … --complete` + `claims --question … --json` are refused only after the trace loads: a bad trace hides the usage error (r9-F4, r10-F5) | test: rc 2 + the usage pointer over an invalid trace | fixed pending |
-| H93 | M5 M6 C F | major | `Fvtrace/Cli.lean:1252` | output still in a buffer is lost unseen: a full disk ends a short answer with rc 0 and leaves a cut bundle, trace copy or `licenses.txt` reported as written (r9-F6, r11-F5) | tests: `/dev/full` → rc 2; a size-limited `export --bundle` → rc 2 | fixed pending |
+| H92 | M5 C F | minor | `Fvtrace/Cli.lean:887` | `eval --details … --complete` + `claims --question … --json` are refused only after the trace loads: a bad trace hides the usage error (r9-F4, r10-F5) | test: rc 2 + the usage pointer over an invalid trace | fixed e973c80 |
+| H93 | M5 M6 C F | major | `Fvtrace/Cli.lean:1252` | output still in a buffer is lost unseen: a full disk ends a short answer with rc 0 and leaves a cut bundle, trace copy or `licenses.txt` reported as written (r9-F6, r11-F5) | tests: `/dev/full` → rc 2; a size-limited `export --bundle` → rc 2 | fixed e973c80 |
 | H94 | M5 L-lean7 | minor | `.claude/rules/lean.md:21` | no check catches a test area that no suite registers; the rule's entry names + `runIn` claim differ from five files (r9-F7, r9-F12, r10-F10) | gate check over `Tests/*.lean` ↔ `Tests.lean` + probe | fixed 076ef27 |
 | H95 | M5 M10 F | minor | `Fvtrace/Cli.lean:873` | a plan that raises nothing hides the experiments that would close single facts, in the CLI + `web/panels.js:359` (r9-F11, r19-F4: `tooLarge` + `inconsistent` plans too) | test: E1 in the text of a `noImprovement` plan | open |
 | H96 | M5 M6 L-lean10 | minor | `lakefile.lean:36` | a dropped `needs` edge (an embedded file Lake no longer watches) passes every check (r10-F12) | check + probe: `needs := #[skillFiles]` dropped → red | fixed 91660c1 |
-| H97 | M5 C F | major | `Fvtrace/Store.lean:155` | a data-folder trace whose project folder is gone reads its evidence from the current folder: C1 "Fully supported" again (r10-F13, r9 register) | test: rc 2 naming the missing folder; `--project` overrides | fixed pending |
-| H98 | M5 K | minor | `Fvtrace/Cli.lean:591` | `verify --json` looks each notice up in a list: n rows cost n² (r10-F14) | instruction counts linear in n | fixed pending |
-| H99 | M5 M12 S | minor | `Fvtrace/Cli.lean:148` | the exit legend + README say "a usage or read error"; a failed write exits 2 too (r10-F15) | text | fixed pending |
+| H97 | M5 C F | major | `Fvtrace/Store.lean:155` | a data-folder trace whose project folder is gone reads its evidence from the current folder: C1 "Fully supported" again (r10-F13, r9 register) | test: rc 2 naming the missing folder; `--project` overrides | fixed e973c80 |
+| H98 | M5 K | minor | `Fvtrace/Cli.lean:591` | `verify --json` looks each notice up in a list: n rows cost n² (r10-F14) | instruction counts linear in n | fixed e973c80 |
+| H99 | M5 M12 S | minor | `Fvtrace/Cli.lean:148` | the exit legend + README say "a usage or read error"; a failed write exits 2 too (r10-F15) | text | fixed e973c80 |
 | H100 | M6 K | minor | `Tests/Wasm.lean:74` | one missing-export case runs twice (r11-F4) | one case per export | fixed b011ed0 |
 | H101 | M6 V L-testing1 | minor | `tests/engine/engine.test.mjs:91` | a failing differential case never prints its seed (r11-F9) | the seed stands in the test title | fixed 076ef27 |
 | H102 | M6 C | minor | `Tests/Wasm.lean:295` | the build tests break in a temporary folder whose name holds a space or an apostrophe (r11-F13) | areas wasm + wasm-native green under both names | fixed b011ed0 |
@@ -341,13 +351,13 @@ Definitive code review of the implementation at `3a01d43` (code, tests, gates, c
 | H144 | M11 V | minor | `tests/e2e/gui.spec.js:495` | the reduced-motion test never sees the working spinner (r19-F15) | test reads the pseudo-element; red on the plant | open |
 | H145 | M11 F | minor | `web/style.css:567` | the "Claim not possible" chip has no wash, the ruling gives every verdict one (r19-F16) | chip background + palette row | open |
 | H146 | M12 S | minor | `tests/fixtures/synthetic.trace.json:6` | the fixture says it exercises "every trace feature", it leaves some out (r20 register) | text | open |
-| H147 | M5 C | minor | `Fvtrace/Cli.lean:617` | `review` replaces the trace without the check `pin` + `verify` make that nobody changed it meanwhile (r9 register) | the same guard; test | fixed pending |
-| H148 | M5 S | minor | `Fvtrace/Args.lean:44` | a usage error reads "expected 1 arguments, got 0" (MAIN, B4); `--reviewer --note` signs as "--note" (r9 register) | texts; an option name in place of a value is refused | fixed pending |
+| H147 | M5 C | minor | `Fvtrace/Cli.lean:617` | `review` replaces the trace without the check `pin` + `verify` make that nobody changed it meanwhile (r9 register) | the same guard; test | fixed e973c80 |
+| H148 | M5 S | minor | `Fvtrace/Args.lean:44` | a usage error reads "expected 1 arguments, got 0" (MAIN, B4); `--reviewer --note` signs as "--note" (r9 register) | texts; an option name in place of a value is refused | fixed e973c80 |
 | H149 | all K · B12 | minor | `Fvtrace/Json.lean` | derived instances nobody uses (BEq, DecidableEq, Hashable, Inhabited on a dozen types), exports without an importer (MAIN, B12) | the instance scan of B12 empty | open |
-| H150 | M1 C | minor | `c/fvtrace_digest.c:20` | the external class is registered without synchronization: two first uses at once race (C11 undefined; `fvtrace` itself hashes on the main thread first) (r1-F2) | ThreadSanitizer witness clean | fixed pending |
+| H150 | M1 C | minor | `c/fvtrace_digest.c:20` | the external class is registered without synchronization: two first uses at once race (C11 undefined; `fvtrace` itself hashes on the main thread first) (r1-F2) | ThreadSanitizer witness clean | fixed e973c80 |
 | H151 | M1 V L-testing2 | minor | `tools/lean-style.sh:27` | a shipped module may import `FvtraceFuzz` (dev-only; testing.md) unseen (r1-F6) | probe `layout` plants the import | fixed b011ed0 |
-| H152 | M1 S | minor | `skill/fvtrace/references/trace-format.md:3` | text rule stated as "non-empty", `artifacts` shown as required, the decoder's message says the same; `Encode.lean:8` omits two dropped defaults (r1-F7 + register) | texts = kernel.md D-text + the encoder | fixed pending |
-| H153 | M1 K | minor | `Fvtrace/Decode.lean:40-51` | `validText`, `validId`, `validDate` build a character list of the whole text before the cheap test: 417-439 MiB on a 15 MiB string where `validSha` takes 72 (r1-F8) | RSS of the three = `validSha`'s | fixed pending |
+| H152 | M1 S | minor | `skill/fvtrace/references/trace-format.md:3` | text rule stated as "non-empty", `artifacts` shown as required, the decoder's message says the same; `Encode.lean:8` omits two dropped defaults (r1-F7 + register) | texts = kernel.md D-text + the encoder | fixed e973c80 |
+| H153 | M1 K | minor | `Fvtrace/Decode.lean:40-51` | `validText`, `validId`, `validDate` build a character list of the whole text before the cheap test: 417-439 MiB on a 15 MiB string where `validSha` takes 72 (r1-F8) | RSS of the three = `validSha`'s | fixed e973c80 |
 | H154 | M1 V | minor | `tests/schema/schema.test.mjs:25` | a `decoder-only-*` case is skipped, not shown schema-valid; no test uses a digest state again after `finish`, which its docstring promises (r1 register) | both asserted | open |
 | H155 | M5 S | major | `TrustMain.lean:181` | the capability audit matches constants by name: `Std.Internal.IO.Async.*` is `Std.Async.*` in Lean 4.37, `createTempFile` + `walkDir` + a project `extern` are on no list → a raw socket, a temporary file, a C function in a shipped module: 0 findings (MAIN, security) | every IO primitive a module reaches is classified, an unclassified one fails; probes socket, tempfile, extern, unclassified | fixed 8470e04 |
 | H156 | M5 C | major | `Fvtrace/Cli.lean:188` | a trace the user made private (mode 600) is readable by everyone (644) after `pin`, `review` or `verify --run`, its temporary file too (MAIN, security) | a replaced file keeps its owner, group + mode, its temporary file never readable by more; Tests + smoke | fixed 04ccf94 |
@@ -355,3 +365,4 @@ Definitive code review of the implementation at `3a01d43` (code, tests, gates, c
 | H158 | M5 S · M9 S | minor | `README.md:267` | README says other users of the computer cannot read the claims; the data folder is made 755 with a 644 trace + replay log (argv + error output) (MAIN, security) | the platform data folder is made with mode 700 (XDG Base Directory), an existing one kept; README scopes the sentence to the server; smoke | fixed 04ccf94 |
 | H159 | M5 S | minor | `.agent/contracts/kernel.md:64` | "argv + stderr tails live here alone (never in the trace, the envelope, a bundle or a page)": argv = the trace's own `replay.command`, in all four (MAIN, security) | text | fixed 04ccf94 |
 | H160 | M9 S | minor | `examples/fvtrace/trace.json:1016` | C7 says a page from another server on this computer can never read the claims; behind a login proxy a page at the same address can (README Sharing) (MAIN, security) | C7 names pages at another address; self-trace valid | fixed 04ccf94 |
+| H161 | M8 S | minor | `.agent/deferred.md:6` | pnpm 12.30.0 held by the release age although its notes carry a "Security" section: the user's ruling lets a security release in at once (`deps.md`) (MAIN, security) | pin = 12.30.0; full gate green | open |

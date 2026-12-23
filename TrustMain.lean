@@ -194,6 +194,11 @@ own library down to them and reads their C names: a wrapper's Lean name (`Std.As
 `withFile`) moves or grows between releases. A definition answers for itself alone: the walk stops
 at every other project definition (a caller of `Store.removeTree` is not charged with `write`). -/
 
+/-- Library entries that grant one narrow capability although they reach wider ones (the local time
+reads `TZ` + the system's time zone files): the walk stops there. -/
+def capabilityEntries : List (Name × String) :=
+  [(``Std.Time.PlainDate.now, "local time"), (``Std.Time.PlainDateTime.now, "local time")]
+
 /-- C functions by capability; a prefix ends in `*`. -/
 def capabilityPrimitives : List (String × List String) :=
   [("process", ["lean_io_process_spawn", "lean_io_process_set_current_dir", "lean_uv_chdir"]),
@@ -248,8 +253,10 @@ OS primitive on neither list as `unclassified C function <name>`. -/
 def capabilitiesOf (env : Environment) (core : Std.HashSet Name) (root : Name) : Array String :=
   let own (c : Name) := !core.contains (modOf env c)
   let reached := closure #[root] fun c =>
-    if isExtern env c || (own c && c != root) then none else some (codeDeps env c)
+    if isExtern env c || (own c && c != root) || (capabilityEntries.lookup c).isSome then none
+    else some (codeDeps env c)
   reached.flatMap fun c =>
+    if let some cap := capabilityEntries.lookup c then #[cap] else
     match env.find? c with
     | none => #[]
     | some ci =>
@@ -263,15 +270,14 @@ def capabilitiesOf (env : Environment) (core : Std.HashSet Name) (root : Name) :
       else if own c && c != root then #[]
       else ((ci.value?.map handleCaps).getD []).toArray
 
-/-- The capabilities of each shipped module; every other module, none. The local time (a review's
-date, a replay's time) comes from `TZ` + the system's time zone files. -/
+/-- The capabilities of each shipped module; every other module, none. -/
 def capabilityAllowlist : List (Name × List String) :=
-  [(`Fvtrace.Cli, ["environment", "process", "read", "write"]),
+  [(`Fvtrace.Cli, ["local time", "process", "read", "write"]),
    (`Fvtrace.Digest,
      ["read", "C fvtrace_sha256_new", "C fvtrace_sha256_update", "C fvtrace_sha256_finish"]),
    (`Fvtrace.Export, ["read", "write"]),
-   (`Fvtrace.Receipt, ["environment", "read", "write"]),
-   (`Fvtrace.Replace, ["write", "C fvtrace_create_like"]),
+   (`Fvtrace.Receipt, ["local time", "read", "write"]),
+   (`Fvtrace.Replace, ["write", "C fvtrace_write_like"]),
    (`Fvtrace.Replay, ["process"]),
    (`Fvtrace.Server, ["network"]),
    (`Fvtrace.Session, ["read"]),

@@ -605,7 +605,9 @@ def verify (env : Store.Env) (args : List String) : IO UInt32 := do
       ("replays", .arr ((rows.toList.zip (Replay.targets after)).map rowJson))]).pretty
   return if logFailed then 2 else if failed == 0 then 0 else 1
 
-def review (env : Store.Env) (args : List String) : IO UInt32 := do
+/-- `sign` = the review record's maker (a test edits the trace inside it). -/
+def review (env : Store.Env) (args : List String)
+    (sign : Trace → String → Option String → IO Trace := Receipt.review) : IO UInt32 := do
   let p ← match ← parseArgs reviewSpec args with
     | .ok p => pure p
     | .error rc => return rc
@@ -621,7 +623,7 @@ def review (env : Store.Env) (args : List String) : IO UInt32 := do
   unless (Check.violations t).isEmpty do
     complain s!"fvtrace: {tg.trace} is not well-formed; run fvtrace check before reviewing"
     return 1
-  let reviewed ← Receipt.review t reviewer (p.value? "--note")
+  let reviewed ← sign t reviewer (p.value? "--note")
   writeOver "review" tg (p.value? "--trace").isSome t reviewed
   say s!"{tg.trace}: reviewed by {reviewer}"
   say "The review vouches that the claims and facts match the study, that each headline says no \
