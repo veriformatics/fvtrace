@@ -84,6 +84,11 @@ def tests : TestM Unit := do
     (doc factOk (claimOk.replace "\"C1\"" ("\"C" ++ "".pushn '1' 63 ++ "\"")) "") []
   expectErrors "decode: non-ASCII id" (doc factOk (claimOk.replace "\"C1\"" "\"Cé\"") "")
     [("invalid-id", "/claims/0/id")]
+  checkEq "decode: the id message says which letters an id takes"
+    (match decodeTrace (doc factOk (claimOk.replace "\"C1\"" "\"Cé\"") "") with
+      | .ok _ => []
+      | .error ds => ds.toList.map (·.message))
+    ["\"Cé\" is not an id (an ASCII letter, then ASCII letters, digits, _ . -; at most 64)"]
   expectErrors "decode: empty id" (doc factOk (claimOk.replace "\"C1\"" "\"\"") "")
     [("invalid-id", "/claims/0/id")]
   expectErrors "decode: id punctuation accepted"
@@ -138,6 +143,15 @@ def tests : TestM Unit := do
   expectErrors "decode: exclusion of three"
     (doc factOk claimOk (withExclusion "[\"O1\", \"E1\", \"O1\"]"))
     [("length", "/exclusions/0/between")]
+  -- Each member is checked where it stands, whatever the pair's length.
+  let at_ := "/exclusions/0/between"
+  for (between, want) in [("[\"0\", false, \"!!\"]", [("length", at_), ("invalid-id", at_ ++ "/0"),
+        ("type", at_ ++ "/1"), ("invalid-id", at_ ++ "/2")]),
+      ("[\"0\", false]", [("invalid-id", at_ ++ "/0"), ("type", at_ ++ "/1")]),
+      ("[\"0\"]", [("length", at_), ("invalid-id", at_ ++ "/0")]), ("[]", [("length", at_)]),
+      ("\"O1\"", [("type", at_)])] do
+    expectErrors s!"decode: exclusion pair {between}"
+      (doc factOk claimOk (withExclusion between)) want
   let withExperiment := fun (success : String) =>
     ",\n  \"experiments\": [{\"id\": \"X2\", \"subject\": \"S\", \"kind\": \"dry\", \"effort\": " ++
       "\"hours\", \"title\": \"T\", \"method\": \"M\", \"resources\": \"R\", \"success\": " ++

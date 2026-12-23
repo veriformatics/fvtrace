@@ -243,11 +243,12 @@ theorem route_iff (t : Trace) : Check.route (Lookups.reference t) t = [] ↔ Rou
     flatMap_zipIdx_eq_nil (P := fun e => ∀ p ∈ e.success ++ e.failure, ∀ f, t.fact? p.1 = some f →
         f.allows (t.mustVerify p.1) p.2 = true)
       (fun e i => by
-        unfold outcomeRoutes
+        unfold outcomeRoutes outcomeSide
         ref_simp
-        simp only [List.flatMap_eq_nil_iff]
-        refine forall_congr' fun p => imp_congr_right fun _ => ?_
-        cases t.fact? p.1 <;> simp [ensure_eq_nil]),
+        simp only [List.append_eq_nil_iff, List.flatMap_eq_nil_iff, List.forall_mem_append]
+        refine and_congr ?_ ?_ <;>
+          (refine forall_congr' fun p => imp_congr_right fun _ => ?_
+           cases t.fact? p.1 <;> simp [ensure_eq_nil])),
     flatMap_zipIdx_eq_nil (P := fun x => x.route.allows x.status = true)
       (fun x i => by simp [ensure_eq_nil])]
   simp only [and_assoc]

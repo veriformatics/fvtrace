@@ -294,14 +294,32 @@ function alternatives(p, on) {
   ];
 }
 
-/** @param {Claim} c @param {Plan} p @param {Handlers} on @param {Lookups} ix */
-function planSection(c, p, on, ix) {
+/** The facts `ids` that no suggested experiment raises, with `what` can. */
+/** @param {string[]} ids @param {string} what @param {Handlers} on */
+function unraised(ids, what, on) {
+  if (!ids.length) return null;
+  return h(
+    "p",
+    { class: "note" },
+    "No suggested experiment raises ",
+    refs("fact", ids, on),
+    `. ${ids.length === 1 ? "It needs" : "They need"} ${what}.`,
+  );
+}
+
+/** Each fact's experiments + what no suggested one raises, whatever the plan's result. */
+/** @param {Plan} p @param {Handlers} on @param {Lookups} ix */
+function coverage(p, on, ix) {
   const closable = (/** @type {string} */ id) => ix.facts.get(id)?.closable === true;
   const isViolated = (/** @type {string} */ id) => ix.facts.get(id)?.effective === "violated";
+  // A ruling establishes a fact only where its route tops out at `assumed`: never one that must be
+  // verified.
+  const byRuling = (/** @type {string} */ id) => ix.facts.get(id)?.ceiling === "assumed";
   const violated = p.uncovered.filter(isViolated);
   const raisable = p.uncovered.filter(closable);
   const settled = p.uncovered.filter((id) => !closable(id) && !isViolated(id));
-  const uncovered = [
+  return [
+    alternatives(p, on),
     violated.length
       ? h(
           "p",
@@ -311,17 +329,12 @@ function planSection(c, p, on, ix) {
           ". Reword the claim, or collect new data.",
         )
       : null,
-    raisable.length
-      ? h(
-          "p",
-          { class: "note" },
-          "No suggested experiment raises ",
-          refs("fact", raisable, on),
-          raisable.length === 1
-            ? ". It needs a new experiment or a ruling."
-            : ". They need a new experiment or a ruling.",
-        )
-      : null,
+    unraised(
+      raisable.filter((id) => !byRuling(id)),
+      "a new experiment",
+      on,
+    ),
+    unraised(raisable.filter(byRuling), "a new experiment or a ruling", on),
     settled.length
       ? h(
           "p",
@@ -332,6 +345,10 @@ function planSection(c, p, on, ix) {
         )
       : null,
   ];
+}
+
+/** @param {Claim} c @param {Plan} p @param {Handlers} on @param {Lookups} ix */
+function planSection(c, p, on, ix) {
   if (p.result === "planned") {
     return [
       h(
@@ -351,18 +368,16 @@ function planSection(c, p, on, ix) {
       p.planGaps.length
         ? h("p", {}, "Still open after the plan: ", refs("fact", p.planGaps, on), ".")
         : null,
-      alternatives(p, on),
-      uncovered,
+      coverage(p, on, ix),
       actionButton("Suppose the plan succeeds", `plan:${c.id}`, on),
     ];
   }
-  if (p.result === "noImprovement") {
-    return [h("p", {}, "No set of suggested experiments raises this claim."), uncovered];
-  }
-  if (p.result === "inconsistent") {
-    return [h("p", {}, "The what-if conflicts on this subject, so no plan applies.")];
-  }
-  return [h("p", {}, "Too many suggested experiments apply: no best plan is claimed.")];
+  const noPlan = {
+    noImprovement: "No set of suggested experiments raises this claim.",
+    inconsistent: "The what-if conflicts on this subject, so no plan applies.",
+    tooLarge: "Too many suggested experiments apply: no best plan is claimed.",
+  };
+  return [h("p", {}, noPlan[p.result]), coverage(p, on, ix)];
 }
 
 /** @param {Lookups} ix @param {string} id @param {Handlers} on @param {DetailsView} [d] */
@@ -455,6 +470,16 @@ export function kindTag(e) {
   );
 }
 
+/** The rest of the closure: the creator of the new data that `e` prepares, with what it requires. */
+/** @param {Experiment} e @param {Details} v @param {Handlers} on */
+function countedWith(e, v, on) {
+  const first = new Set(v.runsAfter);
+  const others = (v.closure ?? []).filter((id) => id !== e.id && !first.has(id));
+  return others.length
+    ? h("p", {}, "This also counts the success of ", refs("experiment", others, on), ".")
+    : null;
+}
+
 /** @param {Lookups} ix @param {string} id @param {Handlers} on @param {DetailsView} [d] */
 function inspectExperiment(ix, id, on, d) {
   const e = ix.experiments.get(id);
@@ -474,7 +499,7 @@ function inspectExperiment(ix, id, on, d) {
         )
       : null,
     detailed(d, (v) => {
-      const first = (v.closure ?? []).filter((x) => x !== e.id);
+      const first = v.runsAfter ?? [];
       return first.length ? h("p", {}, "Runs after ", refs("experiment", first, on), ".") : null;
     }),
     h("h3", {}, "Method"),
@@ -483,6 +508,7 @@ function inspectExperiment(ix, id, on, d) {
     h("p", {}, e.resources),
     h("h3", {}, e.contingent ? "If it succeeds and the result is observed" : "If it succeeds"),
     detailed(d, (v) => [
+      countedWith(e, v, on),
       v.raises?.length
         ? changeList(v.raises, ix, on)
         : h("p", {}, "No fact rises: each one already has this status or a stronger one."),

@@ -191,38 +191,53 @@ def needs (L : Lookups) (t : Trace) : Found :=
 
 /-- Why fact `f` may not hold `st`: above its route, or an assumed fact that must be verified, by
 its kind or (user ruling) the fact it reuses (named: the direct source). -/
-def disallowed (f : Fact) (st : Status) : String :=
+def disallowed (L : Lookups) (f : Fact) (st : Status) : String :=
   if f.route.allows st then
     if f.kind.mustVerify then
-      s!"{f.id} cannot be assumed: facts of kind {f.kind.name} must be verified, so record open, \
-        tested or a verified status"
-    else match f.instantiates with
+      let others := if f.route.ceiling.verified then s!"open, tested or {f.route.ceiling.name}"
+        else "open or tested"
+      s!"{f.id} cannot be assumed: facts of kind {f.kind.name} must be verified, so record {others}"
+    else match f.instantiates.filter L.mustVerify with
       | some src => s!"{f.id} reuses {src}, which must be verified, so {f.id} cannot be assumed."
       -- The rule reads the first fact with this id (a duplicate id is its own error, WF-ids).
       | none => s!"{f.id} cannot be assumed: the fact listed first with this id must be verified"
   else s!"{st.name} exceeds route {f.route.name}"
 
-/-- Both outcome sides use this diagnostic; omitting the entry is a valid repair for either. -/
-def disallowedOutcome (f : Fact) (st : Status) : String :=
+/-- Why an outcome may not set `f` to `st` + a repair that adds no error: the entry left out while
+its side stays valid without it (`keeps`), else (WF-outcome: a success asserts at least one fact)
+what the success can assert in its place. -/
+def disallowedOutcome (keeps : Bool) (f : Fact) (st : Status) : String :=
   if f.route.allows st then
-    if f.kind.mustVerify then
-      s!"an outcome cannot assume {f.id}: facts of kind {f.kind.name} must be verified; \
-        leave {f.id} out"
-    else s!"an outcome cannot assume {f.id}: it reuses {f.instantiates.getD ""}, which must be \
-      verified; leave {f.id} out"
+    let why := if f.kind.mustVerify then s!"facts of kind {f.kind.name} must be verified"
+      else s!"it reuses {f.instantiates.getD ""}, which must be verified"
+    let repair := if keeps then s!"leave {f.id} out"
+      else if f.route.ceiling.verified then
+        s!"set {f.id} to {f.route.ceiling.name} if this experiment verifies it, assert another \
+          fact instead, or remove this experiment"
+      else "assert another fact instead, or remove this experiment"
+    s!"an outcome cannot assume {f.id}: {why}; {repair}"
   else s!"{st.name} exceeds route {f.route.name}"
 
-def outcomeRoutes (L : Lookups) (e : Experiment) (i : Nat) : Found :=
-  (e.success ++ e.failure).flatMap fun q =>
+/-- Fact `q.1` may hold `q.2` (an undeclared fact: no error of this rule). -/
+def outcomeAllowed (L : Lookups) (q : String × Status) : Bool :=
+  (L.fact? q.1).all (·.allows (L.mustVerify q.1) q.2)
+
+def outcomeSide (L : Lookups) (keeps : Bool) (side : List (String × Status)) (i : Nat) : Found :=
+  side.flatMap fun q =>
     match L.fact? q.1 with
     | some f =>
       ensure (f.allows (L.mustVerify q.1) q.2) s!"/experiments/{i}"
-        s!"outcome \"{q.1}\": {disallowedOutcome f q.2}"
+        s!"outcome \"{q.1}\": {disallowedOutcome keeps f q.2}"
     | none => []
+
+def outcomeRoutes (L : Lookups) (e : Experiment) (i : Nat) : Found :=
+  let keeps := e.success.any fun q => q.2.asserted && outcomeAllowed L q
+  outcomeSide L keeps e.success i ++ outcomeSide L true e.failure i
 
 def route (L : Lookups) (t : Trace) : Found :=
   (t.facts.zipIdx.flatMap fun (f, i) =>
-    ensure (f.allows (L.mustVerify f.id) f.status) s!"/facts/{i}/status" (disallowed f f.status)) ++
+    ensure (f.allows (L.mustVerify f.id) f.status) s!"/facts/{i}/status"
+      (disallowed L f f.status)) ++
   (t.experiments.zipIdx.flatMap fun (e, i) => outcomeRoutes L e i) ++
   (t.exclusions.zipIdx.flatMap fun (x, i) =>
     ensure (x.route.allows x.status) s!"/exclusions/{i}/status"
@@ -262,7 +277,8 @@ def receipt (t : Trace) : Found :=
 def path (t : Trace) : Found :=
   (t.facts.filterMap (·.evidence) ++ t.exclusions.filterMap (·.evidence)).flatMap fun ev =>
     ev.artifacts.flatMap fun a =>
-      ensure (Artifact.pathSafe a.path) "" s!"artifact path \"{a.path}\" leaves the project folder"
+      ensure (Artifact.pathSafe a.path) "" s!"\"{a.path}\" is not an artifact path: give the path \
+        from the project folder, with / between its parts and no part named . or .."
 
 def subjectProper (L : Lookups) (s : Subject) (i : Nat) : Found :=
   let p := s!"/subjects/{i}"

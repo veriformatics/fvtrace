@@ -833,12 +833,17 @@ def experimentsCmd (env : Store.Env) (args : List String) : IO UInt32 :=
       let created := if A.creates e then "; creates new data"
         else if A.prospective e.subject then "; on new data" else ""
       say s!"  {e.id} {e.title} ({e.kind.name}, {e.effort.name}{created})"
-      let first := cl.filter (· != e.id)
+      let first := Evaluate.runsAfter A cl e
       unless first.isEmpty do say s!"      Runs after: {", ".intercalate first}."
+      -- The creator of the new data that `e` prepares, with what it requires: no order to state.
+      let early := Index.ofKeys compare first
+      let others := cl.filter fun id => id != e.id && (early.first? (cmp := compare) id).isNone
+      let also := if others.isEmpty then "" else
+        s!" This also counts the success of {andList others}."
       let contingent := (A.merged cl).any fun (k, _) => A.isResult k
       let when := if contingent then "If it succeeds and the result is observed" else
         "If it succeeds"
-      say s!"      {when}: {movesText (A.successMoves cl)}"
+      say s!"      {when}: {movesText (A.successMoves cl)}{also}"
       unless e.failure.isEmpty do
         say s!"      If it fails: {movesText (A.failureMoves e)}"
     footer l
@@ -864,15 +869,23 @@ def planCmd (env : Store.Env) (args : List String) : IO UInt32 :=
           ("plan", Evaluate.planJson (A.plan c))])).pretty
       return 0
     say (claimLine A l.review c)
-    let uncovered := fun (cov : Coverage) => do
+    -- Each fact's experiments + what no suggested one raises, whatever the plan's result.
+    let coverage := fun (cov : Coverage) => do
+      unless cov.alternatives.isEmpty do
+        say "  Experiments for each fact:"
+        for a in cov.alternatives do say s!"    {a.need}: {a.experiment} sets {a.status.name}"
       let (violated, rest) := cov.uncovered.partition (A.eff · == .violated)
       let (open_, settled) := rest.partition fun n => (A.lookups.fact? n).any A.closable
+      -- A ruling establishes a fact only where the route tops out at `assumed`: never a fact that
+      -- must be verified.
+      let (ruled, verify) := open_.partition fun n => (A.lookups.fact? n).any fun f =>
+        f.ceiling (A.lookups.mustVerify n) == .assumed
       unless violated.isEmpty do
         say s!"  Violated: {", ".intercalate violated} (reword the claim or collect new data)."
-      unless open_.isEmpty do
-        let they := if open_.length == 1 then "It needs" else "They need"
-        say s!"  No suggested experiment raises {", ".intercalate open_}. \
-          {they} a new experiment or a ruling."
+      for (ids, what) in [(verify, "a new experiment"), (ruled, "a new experiment or a ruling")] do
+        unless ids.isEmpty do
+          let they := if ids.length == 1 then "It needs" else "They need"
+          say s!"  No suggested experiment raises {", ".intercalate ids}. {they} {what}."
       unless settled.isEmpty do
         say s!"  Stays as it is: {", ".intercalate settled} (no route allows a stronger status)."
     match A.plan c with
@@ -881,16 +894,16 @@ def planCmd (env : Store.Env) (args : List String) : IO UInt32 :=
       say "  The plan shows coverage, not scientific priority."
       if contingent then
         say "  The plan touches a result fact: it holds only if the result is observed."
-      unless cov.alternatives.isEmpty do
-        say "  Experiments for each fact:"
-        for a in cov.alternatives do say s!"    {a.need}: {a.experiment} sets {a.status.name}"
-      uncovered cov
+      coverage cov
     | .noImprovement cov =>
       say "  No set of suggested experiments raises this claim."
-      uncovered cov
-    | .inconsistent _ => say "  The what-if conflicts on this subject, so no plan applies."
-    | .tooLarge _ =>
+      coverage cov
+    | .inconsistent cov =>
+      say "  The what-if conflicts on this subject, so no plan applies."
+      coverage cov
+    | .tooLarge cov =>
       say s!"  More than {maxRelevant} suggested experiments apply: no best plan is claimed."
+      coverage cov
     footer l
     return 0
 

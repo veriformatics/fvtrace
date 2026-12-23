@@ -574,6 +574,77 @@ test.describe("the feature fixture", () => {
     );
   });
 
+  test("each plan result lists each fact's experiments, a ruling only where one can establish the fact", async ({
+    page,
+  }) => {
+    web = await serveFvtrace("fixture", (t) => {
+      const claims = t["claims"];
+      const first = Array.isArray(claims) ? /** @type {unknown} */ (claims[0]) : undefined;
+      if (isRecord(first)) first["needs"] = ["O1", "O3", "O5"];
+    });
+    const inspector = page.locator("#inspector");
+    const [none, e1] = [
+      "No set of suggested experiments raises this claim.Experiments for each factO2: E1 sets checked",
+      "The what-if conflicts on this subject, so no plan applies.Experiments for each factO2: E1 sets checked",
+    ];
+    await page.goto(web.url);
+    await card(page, "C2").locator(".tag-id").click();
+    await expect(inspector).toContainText(none);
+    await expect(inspector).toContainText(
+      "No suggested experiment raises EN2. It needs a new experiment.",
+    );
+    await card(page, "C1").locator(".tag-id").click();
+    await expect(inspector).toContainText(
+      "No suggested experiment raises O5. It needs a new experiment or a ruling.",
+    );
+    await page.goto(`${web.url}&whatif=O4%3Dassumed%2CO5%3Dassumed`);
+    await card(page, "C2").locator(".tag-id").click();
+    await expect(inspector).toContainText(e1);
+  });
+
+  test("past the plan limit each fact's experiments stay listed", async ({ page }) => {
+    web = await serveFvtrace("fixture", (t) => {
+      const experiments = t["experiments"];
+      const first = Array.isArray(experiments) ? /** @type {unknown} */ (experiments[0]) : null;
+      if (Array.isArray(experiments) && isRecord(first))
+        experiments.push(...Array.from({ length: 20 }, (_, i) => ({ ...first, id: `EX${i}` })));
+    });
+    await page.goto(web.url);
+    await card(page, "C2").locator(".tag-id").click();
+    await expect(page.locator("#inspector")).toContainText(
+      "Too many suggested experiments apply: no best plan is claimed.Experiments for each factO2: E1 sets checked, EX0 sets checked",
+    );
+  });
+
+  test("an experiment that prepares new data runs before the one that creates it", async ({
+    page,
+  }) => {
+    web = await serveFvtrace("fixture", (t) => {
+      const experiments = t["experiments"];
+      const creator = Array.isArray(experiments) ? /** @type {unknown} */ (experiments[2]) : null;
+      if (!Array.isArray(experiments) || !isRecord(creator)) return;
+      experiments.splice(2, 0, {
+        ...creator,
+        id: "E0",
+        title: "Prepare",
+        success: { EN3: "proved" },
+      });
+      creator["requires"] = ["E0"];
+    });
+    await page.goto(web.url);
+    const row = (/** @type {string} */ id) =>
+      page.locator("#experiment-list .experiment-meta .ref").filter({ hasText: id });
+    const inspector = page.locator("#inspector");
+    await row("E0").click();
+    await expect(inspector).toContainText(
+      "If it succeeds and the result is observedThis also counts the success of E3.",
+    );
+    await expect(inspector).not.toContainText("Runs after");
+    await row("E3").click();
+    await expect(inspector).toContainText("Runs after E0.");
+    await expect(inspector).not.toContainText("This also counts");
+  });
+
   test("a violated fact lists apart with the claims it blocks", async ({ page }) => {
     web = await serveFvtrace("fixture");
     await page.goto(`${web.url}&whatif=O2%3Dviolated`);

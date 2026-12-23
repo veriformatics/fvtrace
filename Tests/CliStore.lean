@@ -78,6 +78,64 @@ def labelTests : TestM Unit := do
         (rc == 0 && err.isEmpty && out.startsWith s!"{asked} " &&
           count out s!" {mine} " == 1 && others.all (count out · == 0)) out
 
+/-- What the `plan` + `experiments` texts advise (kernel.md § Plans, § Experiments): each fact's
+experiments under every plan result, a ruling only for a fact that one can establish, and the order
+of experiments apart from what their success is counted with. -/
+def adviceTests : TestM Unit := do
+  let fixture ← fixture
+  IO.FS.withTempDir fun dir => do
+    let file := dir / "trace.json"
+    let env : Store.Env := { home := dir / "home", cwd := dir }
+    let run := fun (t : Trace) (args : List String) => do
+      Cli.writeTrace file t
+      let (rc, out, err) ← capture (Cli.runIn env (args ++ ["--trace", file.toString]))
+      check s!"cli: {" ".intercalate args} runs on the trace made for it"
+        (rc == 0 && err.isEmpty) err
+      return out
+    let has := fun (name out : String) (lines : List String) =>
+      checkEq s!"cli: {name}" (lines.filter fun l => count out (l ++ "\n") != 1) []
+    -- No project folder holds the pinned files, so O1 + EN1 are stale: open needs like the others.
+    let e1 := ["  Experiments for each fact:", "    O2: E1 sets checked"]
+    has "a plan that raises nothing still lists each fact's experiments"
+      (← run fixture ["plan", "C2"])
+      (["  No set of suggested experiments raises this claim."] ++ e1 ++
+        ["  No suggested experiment raises O1, EN2. They need a new experiment."])
+    has "a conflicting what-if leaves each fact's experiments listed"
+      (← run fixture ["plan", "C2", "--whatif", "O4=assumed,O5=assumed"])
+      ("  The what-if conflicts on this subject, so no plan applies." :: e1)
+    let copies := (List.range maxRelevant).map fun i =>
+      { fixture.experiments.head! with id := s!"EX{i}" }
+    let many := { fixture with experiments := fixture.experiments ++ copies }
+    has "past the plan limit each fact's experiments stay listed" (← run many ["plan", "C2"])
+      (s!"  More than {maxRelevant} suggested experiments apply: no best plan is claimed." :: e1 ++
+        ["    O2: EX19 sets checked"])
+    -- O4 (a background condition on a ruling route) and I9 (a reuse of a result) join C1's needs.
+    let result : Fact := { (fixture.fact? "O2").get! with id := "R9", subject := "T" }
+    let reuse : Fact := { result with
+      id := "I9", subject := "S", kind := .instantiation, route := .lean
+      instantiates := some "R9" }
+    let ruled := { fixture with
+      subjects := fixture.subjects ++ [{ id := "T", title := "Other data", kind := .existing }],
+      facts := fixture.facts ++ [result, reuse],
+      experiments := fixture.experiments.filter (·.id != "E2"),
+      claims := fixture.claims.map fun c =>
+        if c.id == "C1" then { c with needs := c.needs ++ ["O4", "I9"] } else c }
+    has "a ruling is offered only for a fact that one can establish" (← run ruled ["plan", "C1"])
+      ["  No suggested experiment raises O1, I9, EN1. They need a new experiment.",
+        "  No suggested experiment raises O4. It needs a new experiment or a ruling."]
+    -- E0 prepares the new data that E3 creates; E5 works on it: one closure, one order.
+    let e3 := fixture.experiments.getLast!
+    let stages := [{ e3 with id := "E0", title := "Prepare", success := [("EN3", .proved)] },
+      { e3 with requires := ["E0"] }, { e3 with id := "E5", title := "Follow up" }]
+    let staged := { fixture with experiments := fixture.experiments.dropLast ++ stages }
+    let out ← run staged ["experiments"]
+    has "experiments run after their prerequisites and the creator of their data alone" out
+      ["      Runs after: E0.", "      Runs after: E0, E3."]
+    check "cli: an experiment that prepares new data never runs after its creator"
+      (count out "Runs after" == 3 &&
+        count out "\n  E0 Prepare (wet, months; on new data)\n      If it succeeds" == 1 &&
+        count out " This also counts the success of E3.\n" == 1) out
+
 /-- kernel.md V-cli: each `--json` projection = exactly its spelled members, each the envelope's
 (the expected side never goes through `Cli.project` or `Cli.projectionKeys`). -/
 def projectionTests (run : List String → IO (UInt32 × String × String)) : TestM Unit := do
@@ -257,7 +315,7 @@ def tests : TestM Unit := do
     check "cli: plan names the claim"
       (count out "C2 Pending verification: Treatment raises the marker." == 1) out
     check "cli: plan names what no experiment raises"
-      (count out "No suggested experiment raises EN2. It needs a new experiment or a ruling." == 1)
+      (count out "No suggested experiment raises EN2. It needs a new experiment.\n" == 1)
       out
     check "cli: plan sets apart a fact at its route's ceiling"
       (count out "Stays as it is: O3 (no route allows a stronger status)." == 1) out

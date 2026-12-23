@@ -292,7 +292,7 @@ structure Alternative where
 structure Coverage where
   premises : List String
   gaps : List String
-  /-- Needs no relevant experiment raises (route hint: a ruling or a new method). -/
+  /-- Needs no relevant experiment raises. -/
   uncovered : List String
   alternatives : List Alternative
   deriving Repr, BEq

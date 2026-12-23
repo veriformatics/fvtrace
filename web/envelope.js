@@ -65,8 +65,8 @@
 /**
  * One item's details (`fvtrace.details/1`, kernel.md V-details): an experiment's lists, a claim's
  * plan + sentence + excluded pairs, or the experiments that raise a fact.
- * @typedef {{ item: string, overrides: Override[], closure?: string[], raises?: Override[],
- *   wins?: Move[], losses?: Move[], plan?: Plan, incompatible?: string[],
+ * @typedef {{ item: string, overrides: Override[], closure?: string[], runsAfter?: string[],
+ *   raises?: Override[], wins?: Move[], losses?: Move[], plan?: Plan, incompatible?: string[],
  *   raisedBy?: string[] }} Details
  */
 
@@ -491,6 +491,7 @@ export function decodeDetails(json) {
   const d = { item, overrides: overrides(r["overrides"], "/overrides") };
   if (item.startsWith("experiment:")) {
     d.closure = strs(r["closure"], "/closure");
+    d.runsAfter = strs(r["runsAfter"], "/runsAfter");
     d.raises = overrides(r["raises"], "/raises");
     d.wins = moves(r["wins"], "/wins");
     d.losses = moves(r["losses"], "/losses");

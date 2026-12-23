@@ -86,6 +86,12 @@ def reuseTests : TestM Unit := do
     ((Check.violations dup).filterMap fun v => if v.path == s!"/facts/{k}/status" then
       some v.message else none)
     ["O2 cannot be assumed: the fact listed first with this id must be verified"]
+  -- The same for a second record that reuses a fact which may be assumed: its source is no reason.
+  let dupReuse := withFacts [{ reuse "O2" "T" "O3" .assumed with id := "O2" }]
+  checkEq "check: a duplicate id's record never blames a source that may be assumed"
+    ((Check.violations dupReuse).filterMap fun v => if v.path == s!"/facts/{k}/status" then
+      some v.message else none)
+    ["O2 cannot be assumed: the fact listed first with this id must be verified"]
   -- Every fact but the source is one chain, listed in order: the far end is decided from its
   -- source's answer, itself decided from its own (list order, one pass).
   let m := 6
@@ -105,6 +111,12 @@ def reuseTests : TestM Unit := do
   expect "check: an outcome cannot assume a reused result" outcome
     [("WF-route", s!"/experiments/{t.experiments.length}")]
   checkEq "check: the outcome refusal names the source" (messages outcome)
+    ["outcome \"I2\": an outcome cannot assume I2: it reuses O2, which must be verified; \
+      assert another fact instead, or remove this experiment"]
+  checkEq "check: beside another success, the refusal says to leave the reuse out"
+    (messages { outcome with
+      experiments := t.experiments ++ [{ e with success := [("I2", .assumed), ("I4", .assumed)] }]
+      facts := outcome.facts ++ [reuse "I4" "T" "O3" .«open»] })
     ["outcome \"I2\": an outcome cannot assume I2: it reuses O2, which must be verified; \
       leave I2 out"]
 
@@ -184,10 +196,44 @@ def tests : TestM Unit := do
   let assumedOutcome := mapExperiment t "E1" fun e => { e with success := [("O2", .assumed)] }
   expect "check: an outcome never assumes a must-verify fact" assumedOutcome
     [("WF-route", "/experiments/0")]
-  checkEq "check: the outcome message names a repair a success can take"
-    ((Check.violations assumedOutcome).map (·.message))
-    ["outcome \"O2\": an outcome cannot assume O2: facts of kind result must be verified; \
-      leave O2 out"]
+  -- Each repair a message names, carried out, leaves the trace valid (WF-outcome: a success keeps
+  -- at least one fact, so a sole entry is never one to leave out).
+  let messagesOf := fun (x : Trace) => (Check.violations x).map (·.message)
+  let refused := "outcome \"O2\": an outcome cannot assume O2: facts of kind result must be \
+    verified; "
+  checkEq "check: a success's sole refused entry names what can take its place"
+    (messagesOf assumedOutcome)
+    [refused ++ "set O2 to checked if this experiment verifies it, assert another fact instead, or \
+      remove this experiment"]
+  let e1 := fun (success : List (String × Status)) =>
+    mapExperiment t "E1" fun e => { e with success }
+  expect "check: repair: O2 at its route's verified status" (e1 [("O2", .checked)]) []
+  expect "check: repair: another fact asserted instead" (e1 [("O4", .assumed)]) []
+  let withoutE1 := { t with experiments := (t.experiments.filter (·.id != "E1")).map fun e =>
+    { e with requires := e.requires.filter (· != "E1") } }
+  expect "check: repair: the experiment removed" withoutE1 []
+  checkEq "check: beside an allowed entry, the refused one can be left out"
+    (messagesOf (e1 [("O2", .assumed), ("O4", .assumed)])) [refused ++ "leave O2 out"]
+  checkEq "check: two refused entries cannot both be left out"
+    (messagesOf (e1 [("O2", .assumed), ("EN2", .assumed)]))
+    [refused ++ "set O2 to checked if this experiment verifies it, assert another fact instead, or \
+        remove this experiment",
+      "outcome \"EN2\": an outcome cannot assume EN2: facts of kind entailment must be verified; \
+        set EN2 to proved if this experiment verifies it, assert another fact instead, or remove \
+        this experiment"]
+  -- A recorded status: the ones the message lists are the ones the fact's route allows.
+  for (route, listed) in [(Route.runtimeChecker, "open, tested or checked"),
+      (.lean, "open, tested or proved"), (.refinement, "open, tested or proved"),
+      (.empirical, "open or tested"), (.humanRuling, "open or tested")] do
+    let recorded := fun (st : Status) => { withoutE1 with
+      facts := t.facts.map fun f => if f.id == "O2" then { f with route, status := st } else f }
+    checkEq s!"check: a result on route {route.name} is told the statuses it may record"
+      (messagesOf (recorded .assumed))
+      [s!"O2 cannot be assumed: facts of kind result must be verified, so record {listed}"]
+    checkEq s!"check: route {route.name} allows exactly those (kernel.md WF-route)"
+      ((Status.all.filter fun st => st.asserted || st == .«open» || st == .tested).filter fun st =>
+        !(found (recorded st)).any (·.1 == "WF-route"))
+      (Status.all.filter fun st => (listed.splitOn st.name).length == 2)
   let assumedFailure := mapExperiment t "E1" fun e => { e with failure := [("O2", .assumed)] }
   let routeMessages := ((Check.violations assumedFailure).filter (·.rule == .route)).map
     (·.message)
@@ -219,6 +265,12 @@ def tests : TestM Unit := do
     (mapFact t "O1" fun f => { f with evidence := f.evidence.map fun ev =>
       { ev with artifacts := ev.artifacts.map fun a => { a with path := "../secret.txt" } } })
     [("WF-path", "")]
+  checkEq "check: a path with a . part is told the form, never that it leaves the project"
+    ((Check.violations (mapFact t "O1" fun f => { f with evidence := f.evidence.map fun ev =>
+      { ev with artifacts := ev.artifacts.map fun a => { a with path := "./README.md" } } })).map
+        (·.message))
+    ["\"./README.md\" is not an artifact path: give the path from the project folder, with / \
+      between its parts and no part named . or .."]
   expect "check: absolute path rejected"
     (mapFact t "O1" fun f => { f with evidence := f.evidence.map fun ev =>
       { ev with artifacts := ev.artifacts.map fun a => { a with path := "/etc/passwd" } } })

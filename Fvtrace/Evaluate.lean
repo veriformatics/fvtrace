@@ -120,12 +120,40 @@ def claimJson (A : Answers) (review : Receipt.ReviewState) (c : Claim) (v : Clai
 def overridesJson (o : Overrides) : Value :=
   .arr (o.map fun (k, st) => .obj [("fact", .str k), ("status", .str st.name)])
 
-/-- An experiment's lists (`kernel.md` V-details): its closure, the overrides its success raises,
-the moves of its success + its failure. -/
+/-- `e`'s `requires`, followed, within its closure `cl` (trace order). A prerequisite is listed
+before the experiment that names it (WF-outcome), so one pass from the last to the first reaches
+all. -/
+def requiredBy (A : Answers) (cl : List String) (e : Experiment) : List String :=
+  let ix := Index.ofKeys compare cl
+  let mark := fun (marks : Array Bool) (ids : List String) => ids.foldl (fun ms id =>
+    match ix.first? (cmp := compare) id with
+    | some i => ms.setIfInBounds i true
+    | none => ms) marks
+  let marks := cl.zipIdx.foldr (fun (id, i) ms =>
+    if ms[i]?.getD false then
+      match A.lookups.experiment? id with
+      | some x => mark ms x.requires
+      | none => ms
+    else ms) (mark (Array.replicate cl.length false) e.requires)
+  (cl.zipIdx.filter fun (_, i) => marks[i]?.getD false).map (·.1)
+
+/-- The experiments of `e`'s closure `cl` that must run before `e`, in trace order (`kernel.md` §
+Experiments): all of them, unless `e` prepares its own subject's data (the creator requires `e`):
+then the creator runs after `e`, and `e`'s own prerequisites alone come first. -/
+def runsAfter (A : Answers) (cl : List String) (e : Experiment) : List String :=
+  match (A.lookups.subject? e.subject).bind (·.createdBy) with
+  | some c =>
+    if c != e.id && (A.closure [c]).contains e.id then requiredBy A cl e
+    else cl.filter (· != e.id)
+  | none => cl.filter (· != e.id)
+
+/-- An experiment's lists (`kernel.md` V-details): its closure, those of it that must run first, the
+overrides its success raises, the moves of its success + its failure. -/
 def experimentLists (A : Answers) (e : Experiment) : List (String × Value) :=
   let cl := A.closure [e.id]
   let losses := if e.failure.isEmpty then [] else A.failureMoves e
-  [("closure", strs cl), ("raises", overridesJson (A.raised cl)),
+  [("closure", strs cl), ("runsAfter", strs (runsAfter A cl e)),
+   ("raises", overridesJson (A.raised cl)),
    ("wins", .arr ((A.successMoves cl).map moveJson)), ("losses", .arr (losses.map moveJson))]
 
 /-- An experiment's member of the envelope, its counts + flags read off its row (P-rows). -/

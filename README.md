@@ -158,8 +158,8 @@ action from the evaluation, for example `plan:C2` or `suppose:O3`.
 by its ID. It leaves out the long lists. Its size then grows in step with the trace. To get
 the lists for one item, add `--details ITEM`:
 
-- `experiment:ID` gives the experiments that must run first, the facts that its success raises
-  and the claims that it changes.
+- `experiment:ID` gives the experiments that must run first, all the experiments that its success
+  is counted with, the facts that they raise and the claims that they change.
 - `claim:ID` gives the claim's sentence, the facts it needs that exclude each other, and its
   full plan.
 - `fact:ID` gives the experiments that raise the fact.

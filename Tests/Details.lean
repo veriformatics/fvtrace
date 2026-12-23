@@ -1,4 +1,5 @@
 import Fvtrace
+import Tests.Gen
 import Tests.Harness
 import Tests.Snapshot
 
@@ -28,7 +29,8 @@ def oracles (name : String) (sc : Scenario) : TestM Unit := do
       (Evaluate.expandWith t A id).toOption (some (Overrides.normalize o))
   for e in t.experiments do
     let got := match detailsOf sc s!"experiment:{e.id}" with
-      | .ok d => ["closure", "raises", "wins", "losses"].filterMap fun k => (field d k).map (k, ·)
+      | .ok d => ["closure", "runsAfter", "raises", "wins", "losses"].filterMap fun k =>
+          (field d k).map (k, ·)
       | .error _ => []
     checkEq s!"details ({name}): experiment:{e.id} = v1's lists" got (Evaluate.experimentLists R e)
   for c in t.claims do
@@ -51,6 +53,48 @@ def oracles (name : String) (sc : Scenario) : TestM Unit := do
     (match field all "items" with | some (.arr xs) => xs.length | _ => 0)
     (t.experiments.length + t.claims.length + t.facts.length)
 
+/-- What must run before each experiment (`kernel.md` § Experiments), from its own definition: each
+`requires` edge + the creator of a prospective subject before every experiment on it, except those
+the creator requires; followed to a fixed point. -/
+def orderOracle (es : List Experiment) (creator : Option String) (e : Experiment) : List String :=
+  let grow := fun (before : String → List String) =>
+    (List.range es.length).foldl (fun got _ => (got ++ got.flatMap before).eraseDups)
+  let requires := fun (id : String) => (es.filter (·.id == id)).flatMap (·.requires)
+  let before := fun (id : String) => requires id ++ creator.toList.filter fun c =>
+    c != id && !(grow requires (requires c)).contains id
+  (es.map (·.id)).filter (grow before (before e.id)).contains
+
+/-- V-details `runsAfter` over random prerequisites, with + without a creator among them. -/
+def orderProperty (fixture : Trace) : TestM Unit := do
+  let seed : UInt64 := 0x4F52444552
+  let graph : Gen Trace := do
+    let n := 1 + (← draw 6)
+    let mut es : List Experiment := []
+    for i in [:n] do
+      let earlier ← (List.range i).filterM fun _ => return (← draw 3) == 0
+      es := es ++ [{ fixture.experiments.head! with
+        id := s!"E{i}", subject := "N", success := [("M1", .checked)], failure := [],
+        requires := earlier.map (s!"E{·}") }]
+    let creator ← pick (none :: (List.range n).map fun i => some s!"E{i}")
+    return { fixture with
+      experiments := es, subjects := fixture.subjects.map fun s =>
+        if s.id == "N" then { s with createdBy := creator } else s }
+  let mut wrong : List String := []
+  let mut both := 0
+  for t in sample seed (listOf 400 graph) do
+    let creator := (t.subject? "N").bind (·.createdBy)
+    for e in t.experiments do
+      let sc : Scenario := { trace := t, current := fun _ => true }
+      let got := (detailsOf sc s!"experiment:{e.id}").toOption.bind (field · "runsAfter")
+      let want := orderOracle t.experiments creator e
+      if (want.length + 1 < (sc.closure [e.id]).length) then both := both + 1
+      unless got == some (Evaluate.strs want) do
+        let requires := t.experiments.map fun x => (x.id, x.requires)
+        wrong := wrong ++ [s!"{repr requires} {creator} {e.id}"]
+  check s!"details: runsAfter = the real order constraints (seed={seed}, 400 graphs)" wrong.isEmpty
+    (", ".intercalate (wrong.take 3))
+  check "details: some closures hold more than what runs first" (both > 0)
+
 def tests : TestM Unit := do
   let fixture ← Tests.Snapshot.traceOf "tests/fixtures/synthetic.trace.json"
   let synthetic ← Tests.Snapshot.traceOf "examples/synthetic/trace.json"
@@ -69,6 +113,7 @@ def tests : TestM Unit := do
       ((detailsOf (base fixture) s!"experiment:{id}").toOption.map fun d =>
         (field d "closure", field d "raises"))
       (some (some (.arr (closure.map .str)), some (.arr raises)))
+  orderProperty fixture
   -- A success that raises nothing leaves the recorded view recorded (mode from ω').
   let sc := base synthetic
   match synthetic.facts.find? (·.status == .assumed), synthetic.experiments.head? with

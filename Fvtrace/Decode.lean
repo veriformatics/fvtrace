@@ -92,7 +92,7 @@ def text : Field String :=
 
 def ident : Field String :=
   checked validId "invalid-id" fun s =>
-    s!"{quoted s} is not an id (letter, then letters, digits, _ . -; ≤ 64)"
+    s!"{quoted s} is not an id (an ASCII letter, then ASCII letters, digits, _ . -; at most 64)"
 
 def sha : Field String :=
   checked validSha "invalid-sha256" fun _ => "expected 64 lowercase hex digits"
@@ -311,11 +311,11 @@ def experiment : Field Experiment := fun path v => do
 
 def pair : Field (String × String) := fun path v => do
   match v with
-  | .arr [a, b] =>
-    let x ← ident (path ++ ["0"]) a
-    let y ← ident (path ++ ["1"]) b
-    pure do pure (← x, ← y)
-  | .arr _ => do report "length" path "expected exactly two fact ids"; pure none
+  | .arr xs =>
+    unless xs.length == 2 do report "length" path "expected exactly two fact ids"
+    match ← array ident path v with
+    | some [a, b] => pure (some (a, b))
+    | _ => pure none
   | _ => do report "type" path "expected an array of two fact ids"; pure none
 
 def exclusion : Field Exclusion := fun path v => do

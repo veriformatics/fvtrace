@@ -57,7 +57,7 @@
           },
           {
             "path": "Fvtrace/Proofs/Check.lean",
-            "sha256": "a633a18b5db89b67140a3b813144225a91848d5a6b46cd294db662312cce7701",
+            "sha256": "9369dfd6a10f0674437ae0e8e609f84cad3f4119eac0a9adc742c1b7386605e5",
             "role": "proof"
           }
         ],
@@ -70,7 +70,7 @@
             "tools/statement.sh",
             "Fvtrace.Spec.CheckAcceptsExactlyWellFormed"
           ],
-          "output": "9d88ac1becea6c661f5f95b697aa3f556dad1e7046c694db3986e5f3f6882887"
+          "output": "0da9b644291867be75776e4fc1904b68efad1b8a489d72eb423dc5b5c429e477"
         }
       },
       "trusts": [
@@ -99,7 +99,7 @@
           },
           {
             "path": "Fvtrace/Proofs/Check.lean",
-            "sha256": "a633a18b5db89b67140a3b813144225a91848d5a6b46cd294db662312cce7701",
+            "sha256": "9369dfd6a10f0674437ae0e8e609f84cad3f4119eac0a9adc742c1b7386605e5",
             "role": "proof"
           }
         ],
@@ -112,7 +112,7 @@
             "tools/statement.sh",
             "Fvtrace.Spec.CheckViolationsSound"
           ],
-          "output": "ba302f169cb00b5ced3b646a1a5e4d17aebcc16dd296edf6a43cda2cc601078e"
+          "output": "cac392ddf36cafde3aaa90308daf62bd19ffc2d1c9c653c596b6b77c0e0fec9f"
         }
       },
       "trusts": [
@@ -513,7 +513,7 @@
           },
           {
             "path": "Fvtrace/Proofs/Check.lean",
-            "sha256": "a633a18b5db89b67140a3b813144225a91848d5a6b46cd294db662312cce7701"
+            "sha256": "9369dfd6a10f0674437ae0e8e609f84cad3f4119eac0a9adc742c1b7386605e5"
           }
         ],
         "verifier": "Lean 4.37.0 kernel; replayed by lean4lean and nanoda (tools/trust.sh)",
