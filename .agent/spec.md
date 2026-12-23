@@ -55,6 +55,7 @@ Users will interact with fvTrace through a CLI and web-accessible GUI. If fvTrac
 
 ## Tasks
 
+- [ ] MAINTAIN code review, whole product, second: check set + verdicts + findings = `.agent/review.md` (target `3a01d43`); work branch `wt/code-review` (work tree `.scratch/review-base`)
 - Deferred queue → `.agent/deferred.md`; PROTOTYPE + ITERATE + IMPLEMENT + MAINTAIN history → `.agent/archive/`
 
 ## Phase
