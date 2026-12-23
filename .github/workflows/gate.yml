@@ -69,9 +69,8 @@ jobs:
           restore-keys: |
             lake-${{ matrix.shard }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}-
 
-      # The lean shard's Node stage (engine) imports no package.
+      # Every shard runs a stage whose tests import a package (lean: engine; e2e; checks).
       - name: Install pnpm
-        if: matrix.shard != 'lean'
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Install Node.js
@@ -80,7 +79,6 @@ jobs:
           node-version-file: .node-version
 
       - name: Install the dev toolchain
-        if: matrix.shard != 'lean'
         run: pnpm install --frozen-lockfile
 
       - name: Install the browser

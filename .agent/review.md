@@ -40,151 +40,151 @@ Definitive code review of the implementation at `3a01d43` (code, tests, gates, c
 
 | module | C | K | S | V | F |
 |---|---|---|---|---|---|
-| M1 codec (reviewer-1 = reviewer-23 (agy) in its seat, reviewer-2) | unknown | unknown | unknown | unknown | unknown |
-| M2 engine (reviewer-3, reviewer-4) | unknown | unknown | unknown | unknown | unknown |
-| M3 fast (reviewer-5, reviewer-6) | unknown | unknown | unknown | unknown | unknown |
-| M4 service (reviewer-7, reviewer-8) | unknown | unknown | unknown | unknown | unknown |
-| M5 cli (reviewer-9, reviewer-10) | unknown | unknown | unknown | unknown | unknown |
-| M6 export (reviewer-11, reviewer-12) | unknown | unknown | unknown | unknown | unknown |
-| M7 gate (reviewer-13, reviewer-14) | unknown | unknown | unknown | unknown | unknown |
-| M8 release (reviewer-15, reviewer-16) | unknown | unknown | unknown | unknown | n/a no entry |
-| M9 scale (reviewer-17) | unknown | unknown | unknown | unknown | unknown |
-| M10 gui-a (reviewer-18) | unknown | unknown | unknown | unknown | unknown |
-| M11 gui-b (reviewer-19) | unknown | unknown | unknown | unknown | unknown |
-| M12 docs (reviewer-20) | n/a prose | unknown | unknown | n/a gate `examples` = M7 | unknown |
-| M13 contracts (reviewer-21) | n/a prose | unknown | unknown | unknown | unknown |
+| M1 codec (reviewer-1 = reviewer-23 (agy) in its seat, reviewer-2) | H1 H16 H17 H19 H67 H150 H152 | H20 H22 H149 H153 | H1 H14 H15 H16 H17 H18 H21 H152 | H13 H14 H18 H19 H22 H67 H151 H154 | pass |
+| M2 engine (reviewer-3, reviewer-4) | H2 H24 H25 H26 H27 H51 | H23 H149 | H24 H25 H26 H27 H28 H29 H51 | H24 H26 H28 H29 | H2 H24 H25 H26 H27 |
+| M3 fast (reviewer-5, reviewer-6) | H2 | H23 H31 H69 H149 | H29 H31 H32 H69 H70 | H29 H32 | H2 H31 H69 |
+| M4 service (reviewer-7, reviewer-8) | H74 H75 H76 H77 H78 H84 H85 H86 H88 | H73 H149 | H29 H43 H73 H76 H79 H80 H81 H87 | H29 H80 H82 H83 | H29 H74 H75 H76 H78 H79 H84 H85 H86 H88 |
+| M5 cli (reviewer-9, reviewer-10) | H27 H31 H69 H74 H84 H91 H92 H93 H95 H97 H147 H156 H157 | H31 H69 H73 H98 | H26 H29 H31 H43 H69 H79 H89 H90 H94 H99 H148 H155 H158 H159 | H13 H29 H90 H94 | H26 H27 H89 H91 H92 H93 H95 H97 H99 |
+| M6 export (reviewer-11, reviewer-12) | H3 H4 H5 H8 H91 H93 H102 H104 | H6 H100 H149 | H6 H7 H21 | H3 H5 H6 H9 H10 H11 H101 H103 | H4 H91 H93 H104 |
+| M7 gate (reviewer-13, reviewer-14) | H9 H13 H33 H34 H35 H36 H37 H38 H39 H40 H41 H42 H44 H45 H48 H49 H52 H53 H56 H57 H58 | H46 H54 | H9 H13 H34 H35 H37 H38 H39 H40 H41 H42 H43 H44 H45 H48 H49 H52 | H1 H9 H13 H22 H33 H35 H36 H37 H38 H39 H40 H41 H42 H44 H45 H47 H49 H52 H55 H57 | H39 H44 H52 |
+| M8 release (reviewer-15, reviewer-16) | H53 H105 H107 H108 H109 H111 H113 | H106 | H43 H105 H107 H110 H112 H161 | H40 H53 H108 H109 H110 | n/a no entry |
+| M9 scale (reviewer-17) | H115 H116 H117 H119 H120 | H43 H114 | H114 H115 H116 H118 H120 H158 H160 | H50 H115 H116 H120 | H115 H120 |
+| M10 gui-a (reviewer-18) | H4 H27 H85 H86 H104 H120 H121 H122 H123 H124 H125 H126 H127 H139 | H43 H128 | H4 H26 H122 H124 H127 H129 H139 | H68 H120 H129 | H4 H26 H27 H85 H86 H95 H104 H120 H121 H122 H123 H124 H125 H126 H127 H128 |
+| M11 gui-b (reviewer-19) | H85 H95 H126 H136 H137 H138 H139 H141 H142 | H54 | H137 H139 H141 H143 | H142 H144 | H85 H95 H126 H136 H137 H138 H139 H140 H141 H143 H145 |
+| M12 docs (reviewer-20) | n/a prose | pass | H89 H99 H107 H114 H130 H131 H132 H134 H135 H146 | n/a gate `examples` = M7 | H89 H130 H131 H132 H134 H135 |
+| M13 contracts (reviewer-21) | n/a prose | H7 H43 H70 H71 | H70 H71 | H7 H29 H70 H72 | H70 H71 |
 
 ## L — `.claude/rules/` conformance (lens × clause; owner = the module's reviewers, T = reviewer-22; access + header bullets: order, codes + wording as specified, the security reading stays out)
 
 | id | bullet | owner | verdict |
 |---|---|---|---|
-| L-ci1 | Triggers = `main` + `ci/**` pushes, PRs, weekly; `fuzz.yml` = daily + manual + … | M8 | unknown |
-| L-deps1 | Release age (user ruling): a release enters at least 7 days after its publication — … | M8 | unknown |
-| L-deps2 | Lockfile refresh under the same floor = `bash tools/refresh-lock.sh [PKG@VERSION...]` … | M8 | unknown |
-| L-deps3 | Bump recipes: scanners + elan `bash tools/pin-tool.sh <name> <version>` (every platform … | M8 | unknown |
-| L-deps4 | Lock consistency: every line of one name in `tools/tools.lock` + `tools/wasm.lock` … | M8 | unknown |
-| L-deps5 | A GitHub-hosted runner label newer than actionlint's table → `.github/actionlint.yaml` … | M8 | unknown |
-| L-examples1 | `examples/fvtrace/trace.json` = fvTrace's own claims, each fact pinned to the Spec + … | M12 | unknown |
-| L-examples2 | Editing a file the self-trace names stales its receipt (the stage fails, by design: the … | M12 | unknown |
-| L-examples3 | The README's self-trace section states its verdicts; `Tests/Engine.lean` … | M12 | unknown |
-| L-examples4 | Each proof fact (P*) replays its statement fingerprint (`bash tools/statement.sh <Spec` … | M12 | unknown |
-| L-examples5 | Probe `examples-stale-receipt` (a line planted in `Fvtrace/Proofs/Plan.lean`) … | M12 | unknown |
-| L-fast1 | The binary answers through indexes + memos (`Answers.fast`, `Lookups.fast`, … | M3 | unknown |
-| L-fast2 | Cost traps (each measured): a `def` that returns a closure after `let`s compiles to … | M3 | unknown |
-| L-fast3 | Proof statements that a rewrite must match name pair members by projection (`fun x => …` … | M3 | unknown |
-| L-fast4 | Evidence for a change here, in its commit body: `bash tools/compare.sh <binary before>` … | M9 | unknown |
-| L-fast5 | Graders fail closed, since a grader that reads a failure as a pass hides a regression … | M9 | unknown |
-| L-lean1 | Layout: `Fvtrace/Spec*` = the human-read layer: claims as `Prop`-valued `def`s (type … | M7 | unknown |
-| L-lean2 | Style = `tools/lean-style.sh` (gate `lean-style`): tabs, trailing whitespace, lines … | M7 | unknown |
-| L-lean3 | Trust regressions: `bash tools/gate-probe.sh trust` includes `trust-ctor` … | M7 | unknown |
-| L-lean4 | `native_decide` adds a non-standard axiom → banned in proofs; `decide` / `simp` / `rfl` … | M2 | unknown |
-| L-lean5 | Kernel code is total: structural or `termination_by` recursion. `partial` stays out of … | M2 | unknown |
-| L-lean6 | `import Lean` (any `Lean.*`, incl. `Lean.Data.Json`) links all of `Lean` (118 MB); … | M7 | unknown |
-| L-lean7 | Tests: `Tests/<Area>.lean` exposes `tests : TestM Unit`, wired into `Tests.pure` or … | M5 | unknown |
-| L-lean8 | Lake target names with `-` are written `«fvtrace-tests»` wherever Lake parses a name … | M6 | unknown |
-| L-lean9 | The C objects (`extern_lib fvtracec`) trace every header under `c/` beside their … | M1 | unknown |
-| L-lean10 | `include_str` reads are invisible to Lake: every embedded file sits under an … | M5 | unknown |
-| L-lean11 | Lean 4.37 `String` API: `trimAscii` (returns a `Slice`), `String.ofList` (not … | M4 | unknown |
-| L-lean12 | Presence guards (does the trace, entry or destination exist) → `Store.pathPresent`: … | M5 | unknown |
-| L-lean13 | Mutation credit (Lean ships no mutation tool) = `node tools/mutate.mjs <file.lean>` … | M7 | unknown |
-| L-lean14 | Symbols (`CLAUDE.md` Authoring, MAIN ruling): a comment in shipped sources (`Fvtrace/`, … | T | unknown |
-| L-ops1 | Env: Lean per `lean-toolchain` (elan, or a system Lean of that exact version on `PATH`; … | M7 | unknown |
-| L-ops2 | Gate = `bash tools/gate.sh`: the ONE invocation; CI (`.github/workflows/gate.yml`) runs … | M7 | unknown |
-| L-ops3 | Step ledger (`.agent/law/late.md` Gate) = `.gate/ledger.tsv` (gitignored; `GATE_LEDGER` … | M7 | unknown |
-| L-ops4 | CI gate (`.agent/law/late.md` `CI gate`) = where the full gate runs while `main` CI is … | M7 | unknown |
-| L-ops5 | Fresh host (gitignored paths start empty: a new clone, a remote runner): bootstrap in … | M7 | unknown |
-| L-ops6 | Fast gate (iteration, never the claim) = `bash tools/fast-gate.sh [--e2e]`: `tools` … | M7 | unknown |
-| L-ops7 | Probes = `bash tools/gate-probe.sh [probe…]` (default all; its `expect <name> <cause>` … | M7 | unknown |
-| L-ops8 | Engine + GUI timing + parity (outside the gate: timing needs an idle host, parity an … | M9 | unknown |
-| L-ops9 | CI workflows (triggers, jobs, pins, permissions, update automation, Lean install, … | M8 | unknown |
-| L-ops10 | Commit body records the red witness for each new test: the mutated or unfixed revision … | M7 | unknown |
-| L-release1 | `build.yml` (reusable) = every platform a release serves (linux x86_64 + arm64, macOS … | M8 | unknown |
-| L-release2 | `release.yml`: tag `v<version>` → `build` → `publish` (the one job with write … | M8 | unknown |
-| L-release3 | `tools/release.sh check DIR TARGET VERSION` = what a user's download must pass: digest, … | M8 | unknown |
-| L-release4 | Notices: the binary statically links the Lean runtime + what the Lean toolchain links … | M8 | unknown |
-| L-release5 | Reusable calls use GitHub's self-repository form `uses: $/.github/workflows/build.yml` … | M8 | unknown |
-| L-release6 | Probe `release` (`bash tools/gate-probe.sh release`): a negative control (`package` on … | M8 | unknown |
-| L-renovate1 | Gate `js-test` (`tests/renovate/`) holds what a static read decides: each custom … | M8 | unknown |
-| L-renovate2 | Option validity = `bash tools/renovate.sh check`, recorded rc 0 in the commit body of … | M8 | unknown |
-| L-renovate3 | What Renovate would propose (a packageRules change's effect) = `bash tools/renovate.sh` … | M8 | unknown |
-| L-server1 | Routes = the embedded GUI files (`FvtraceWeb.files`, byte-equal to `web/`, every … | M4 | unknown |
-| L-server2 | I/O: the digest cache is saved best effort (`Session.closeCache`: an entry that cannot … | M4 | unknown |
-| L-server3 | Access, decided by the pure `Server.decide` before any I/O, in this order: the method … | M4 | unknown |
-| L-server4 | Bind (`Cli.serveCmd`): loopback = one port on both `127.0.0.1` and `[::1]`, since … | M4 | unknown |
-| L-server5 | Link = `http://fvtrace.localhost:<port>/#token=<token>` (`--host`: the address): the … | M4 | unknown |
-| L-server6 | GUI (`web/app.js`, served mode): takes `token` from the address once, removes it before … | M4 | unknown |
-| L-server7 | Every response the handler makes carries `fixedHeaders` (the framing 413 above is the … | M4 | unknown |
-| L-server8 | The port (so the hosts) is known only after binding (`--port 0`), so `Server.Config` … | M4 | unknown |
-| L-server9 | e2e (`tests/e2e/fvtrace-server.js`) runs the built binary: temp `FVTRACE_HOME` + … | M4 | unknown |
-| L-testing1 | A predicate that a `Fvtrace/Proofs*` theorem proves needs no property test: the theorem … | M1 | unknown |
-| L-testing2 | Fuzz targets = `FvtraceFuzz.lean` (dev-only lib; never in `fvtrace`): `json` … | M1 | unknown |
-| L-testing3 | Property-test audit (each `kernel.md` predicate on tested code → its form) + mutation … | M13 | unknown |
-| L-wasm1 | Pipeline: `lake build` → target `engine` (`lakefile.lean`) runs `fvtrace-wasm` … | M6 | unknown |
-| L-wasm2 | Closure = `Init` + engine modules: `Fvtrace.Snapshot` + everything it imports stay off … | M6 | unknown |
-| L-wasm3 | Pins = `tools/wasm.lock`, each fetched under a stall bound (curl `--connect-timeout 30` … | M6 | unknown |
-| L-wasm4 | Runtime patches = `tools/wasm/lean-runtime.patch` alone (`git diff` against the pinned … | M6 | unknown |
-| L-wasm5 | Allocator = Emscripten's mimalloc (`-sMALLOC=mimalloc`, link flag): the runtime's own … | M6 | unknown |
-| L-wasm6 | Link contract (`FvtraceWasm/Binary.lean`): imports ⊆ the loader's WASI functions, … | M6 | unknown |
-| L-wasm7 | Determinism: link order = runtime (CMake order) + sorted Init C + sorted app C + … | M6 | unknown |
-| L-wasm8 | CI cache (`ci.md`): the entries of `.lake/build/wasm` minus `download/` (listed through … | M6 | unknown |
-| L-wasm9 | Probes `wasm-manifest` (a planted libuv digest), `wasm-import` (a declared `env.probe` … | M6 | unknown |
-| L-web1 | Display only: every verdict, ranking, plan + sentence on screen comes from the engine's … | M10 | unknown |
-| L-web2 | The address hash holds the view. A linked `whatif` spec goes to the engine unparsed … | M10 | unknown |
-| L-web3 | A record problem (the server cannot read the claims and facts: `no-trace` / … | M10 | unknown |
-| L-web4 | Responsiveness (kernel.md U-*): the GUI reads one `web/lookups.js` index per adopted … | M10 | unknown |
-| L-web5 | DOM built with `createElement` / `textContent` / `append`; HTML-string sinks … | M11 | unknown |
-| L-web6 | No build step: ES modules typed by JSDoc, checked by `tsc -p web` (strict, … | M10 | unknown |
-| L-web7 | Browser checks run in Playwright's bundled Chromium (it honors reduced-motion … | M10 | unknown |
-| L-web8 | e2e limits are sized for a host loaded to about 2.6× its CPUs (measured there: … | M10 | unknown |
-| L-web9 | Palette = the custom properties atop `web/style.css` (paper, panel, ink, conductor, … | M11 | unknown |
-| L-web10 | Selectors are classes (stylelint: no IDs, specificity ≤ 0,2,1): IDs exist for JS … | M11 | unknown |
-| L-web11 | Readable text stays selectable: no sentence, title or fact text inside a `<button>` (a … | M11 | unknown |
-| L-web12 | `web/app.js` starts last (`readHash`, `wire`, `load` at the module's end): an exported … | M10 | unknown |
-| L-web13 | `web/words.js` `verdicts` = the engine's `State.verdict`, one word per state … | M10 | unknown |
-| L-web14 | Fonts vary by browser (the stack ends in `system-ui`, which resolves per system, e.g. … | M11 | unknown |
-| L-web15 | UI floor checks (`.agent/law/design.md` quality floor; e2e `gui.spec.js`): every … | M11 | unknown |
-| L-web16 | Tour (`web/tour.js`): a card never covers its step's spotlight — e2e walks every step … | M11 | unknown |
+| L-ci1 | Triggers = `main` + `ci/**` pushes, PRs, weekly; `fuzz.yml` = daily + manual + … | M8 | H40 H53 H112 |
+| L-deps1 | Release age (user ruling): a release enters at least 7 days after its publication — … | M8 | H110 |
+| L-deps2 | Lockfile refresh under the same floor = `bash tools/refresh-lock.sh [PKG@VERSION...]` … | M8 | pass |
+| L-deps3 | Bump recipes: scanners + elan `bash tools/pin-tool.sh <name> <version>` (every platform … | M8 | pass |
+| L-deps4 | Lock consistency: every line of one name in `tools/tools.lock` + `tools/wasm.lock` … | M8 | H109 |
+| L-deps5 | A GitHub-hosted runner label newer than actionlint's table → `.github/actionlint.yaml` … | M8 | pass |
+| L-examples1 | `examples/fvtrace/trace.json` = fvTrace's own claims, each fact pinned to the Spec + … | M12 | H133 |
+| L-examples2 | Editing a file the self-trace names stales its receipt (the stage fails, by design: the … | M12 | H133 |
+| L-examples3 | The README's self-trace section states its verdicts; `Tests/Engine.lean` … | M12 | pass |
+| L-examples4 | Each proof fact (P*) replays its statement fingerprint (`bash tools/statement.sh <Spec` … | M12 | H44 |
+| L-examples5 | Probe `examples-stale-receipt` (a line planted in `Fvtrace/Proofs/Plan.lean`) … | M12 | pass |
+| L-fast1 | The binary answers through indexes + memos (`Answers.fast`, `Lookups.fast`, … | M3 | H32 |
+| L-fast2 | Cost traps (each measured): a `def` that returns a closure after `let`s compiles to … | M3 | H31 H69 |
+| L-fast3 | Proof statements that a rewrite must match name pair members by projection (`fun x => …` … | M3 | H32 |
+| L-fast4 | Evidence for a change here, in its commit body: `bash tools/compare.sh <binary before>` … | M9 | H115 H116 H118 H120 |
+| L-fast5 | Graders fail closed, since a grader that reads a failure as a pass hides a regression … | M9 | H115 H116 H120 |
+| L-lean1 | Layout: `Fvtrace/Spec*` = the human-read layer: claims as `Prop`-valued `def`s (type … | M7 | H39 |
+| L-lean2 | Style = `tools/lean-style.sh` (gate `lean-style`): tabs, trailing whitespace, lines … | M7 | H39 |
+| L-lean3 | Trust regressions: `bash tools/gate-probe.sh trust` includes `trust-ctor` … | M7 | pass |
+| L-lean4 | `native_decide` adds a non-standard axiom → banned in proofs; `decide` / `simp` / `rfl` … | M2 | H30 |
+| L-lean5 | Kernel code is total: structural or `termination_by` recursion. `partial` stays out of … | M2 | pass |
+| L-lean6 | `import Lean` (any `Lean.*`, incl. `Lean.Data.Json`) links all of `Lean` (118 MB); … | M7 | H39 |
+| L-lean7 | Tests: `Tests/<Area>.lean` exposes `tests : TestM Unit`, wired into `Tests.pure` or … | M5 | H13 H94 |
+| L-lean8 | Lake target names with `-` are written `«fvtrace-tests»` wherever Lake parses a name … | M6 | H12 |
+| L-lean9 | The C objects (`extern_lib fvtracec`) trace every header under `c/` beside their … | M1 | pass |
+| L-lean10 | `include_str` reads are invisible to Lake: every embedded file sits under an … | M5 | H96 |
+| L-lean11 | Lean 4.37 `String` API: `trimAscii` (returns a `Slice`), `String.ofList` (not … | M4 | H87 |
+| L-lean12 | Presence guards (does the trace, entry or destination exist) → `Store.pathPresent`: … | M5 | H79 |
+| L-lean13 | Mutation credit (Lean ships no mutation tool) = `node tools/mutate.mjs <file.lean>` … | M7 | H38 |
+| L-lean14 | Symbols (`CLAUDE.md` Authoring, MAIN ruling): a comment in shipped sources (`Fvtrace/`, … | T | H63 |
+| L-ops1 | Env: Lean per `lean-toolchain` (elan, or a system Lean of that exact version on `PATH`; … | M7 | H53 H57 H58 H62 |
+| L-ops2 | Gate = `bash tools/gate.sh`: the ONE invocation; CI (`.github/workflows/gate.yml`) runs … | M7 | H13 H33 H36 H37 H39 H40 H41 H44 H45 H49 H52 H56 |
+| L-ops3 | Step ledger (`.agent/law/late.md` Gate) = `.gate/ledger.tsv` (gitignored; `GATE_LEDGER` … | M7 | H34 H35 |
+| L-ops4 | CI gate (`.agent/law/late.md` `CI gate`) = where the full gate runs while `main` CI is … | M7 | H35 H40 |
+| L-ops5 | Fresh host (gitignored paths start empty: a new clone, a remote runner): bootstrap in … | M7 | pass |
+| L-ops6 | Fast gate (iteration, never the claim) = `bash tools/fast-gate.sh [--e2e]`: `tools` … | M7 | H9 H13 |
+| L-ops7 | Probes = `bash tools/gate-probe.sh [probe…]` (default all; its `expect <name> <cause>` … | M7 | H9 H42 |
+| L-ops8 | Engine + GUI timing + parity (outside the gate: timing needs an idle host, parity an … | M9 | H115 H116 H120 |
+| L-ops9 | CI workflows (triggers, jobs, pins, permissions, update automation, Lean install, … | M8 | pass |
+| L-ops10 | Commit body records the red witness for each new test: the mutated or unfixed revision … | M7 | H47 H55 |
+| L-release1 | `build.yml` (reusable) = every platform a release serves (linux x86_64 + arm64, macOS … | M8 | H40 H108 H113 |
+| L-release2 | `release.yml`: tag `v<version>` → `build` → `publish` (the one job with write … | M8 | H40 |
+| L-release3 | `tools/release.sh check DIR TARGET VERSION` = what a user's download must pass: digest, … | M8 | H108 H113 |
+| L-release4 | Notices: the binary statically links the Lean runtime + what the Lean toolchain links … | M8 | H107 |
+| L-release5 | Reusable calls use GitHub's self-repository form `uses: $/.github/workflows/build.yml` … | M8 | H40 |
+| L-release6 | Probe `release` (`bash tools/gate-probe.sh release`): a negative control (`package` on … | M8 | pass |
+| L-renovate1 | Gate `js-test` (`tests/renovate/`) holds what a static read decides: each custom … | M8 | H110 |
+| L-renovate2 | Option validity = `bash tools/renovate.sh check`, recorded rc 0 in the commit body of … | M8 | pass |
+| L-renovate3 | What Renovate would propose (a packageRules change's effect) = `bash tools/renovate.sh` … | M8 | H111 |
+| L-server1 | Routes = the embedded GUI files (`FvtraceWeb.files`, byte-equal to `web/`, every … | M4 | H43 H77 H80 H86 |
+| L-server2 | I/O: the digest cache is saved best effort (`Session.closeCache`: an entry that cannot … | M4 | pass |
+| L-server3 | Access, decided by the pure `Server.decide` before any I/O, in this order: the method … | M4 | pass |
+| L-server4 | Bind (`Cli.serveCmd`): loopback = one port on both `127.0.0.1` and `[::1]`, since … | M4 | H78 |
+| L-server5 | Link = `http://fvtrace.localhost:<port>/#token=<token>` (`--host`: the address): the … | M4 | H78 |
+| L-server6 | GUI (`web/app.js`, served mode): takes `token` from the address once, removes it before … | M4 | pass |
+| L-server7 | Every response the handler makes carries `fixedHeaders` (the framing 413 above is the … | M4 | H43 H82 |
+| L-server8 | The port (so the hosts) is known only after binding (`--port 0`), so `Server.Config` … | M4 | pass |
+| L-server9 | e2e (`tests/e2e/fvtrace-server.js`) runs the built binary: temp `FVTRACE_HOME` + … | M4 | H83 |
+| L-testing1 | A predicate that a `Fvtrace/Proofs*` theorem proves needs no property test: the theorem … | M1 | H18 H101 |
+| L-testing2 | Fuzz targets = `FvtraceFuzz.lean` (dev-only lib; never in `fvtrace`): `json` … | M1 | H14 H19 H22 H151 |
+| L-testing3 | Property-test audit (each `kernel.md` predicate on tested code → its form) + mutation … | M13 | H29 H72 |
+| L-wasm1 | Pipeline: `lake build` → target `engine` (`lakefile.lean`) runs `fvtrace-wasm` … | M6 | H8 H93 |
+| L-wasm2 | Closure = `Init` + engine modules: `Fvtrace.Snapshot` + everything it imports stay off … | M6 | pass |
+| L-wasm3 | Pins = `tools/wasm.lock`, each fetched under a stall bound (curl `--connect-timeout 30` … | M6 | H103 |
+| L-wasm4 | Runtime patches = `tools/wasm/lean-runtime.patch` alone (`git diff` against the pinned … | M6 | H3 |
+| L-wasm5 | Allocator = Emscripten's mimalloc (`-sMALLOC=mimalloc`, link flag): the runtime's own … | M6 | pass |
+| L-wasm6 | Link contract (`FvtraceWasm/Binary.lean`): imports ⊆ the loader's WASI functions, … | M6 | H11 |
+| L-wasm7 | Determinism: link order = runtime (CMake order) + sorted Init C + sorted app C + … | M6 | H7 H8 H9 |
+| L-wasm8 | CI cache (`ci.md`): the entries of `.lake/build/wasm` minus `download/` (listed through … | M6 | H10 |
+| L-wasm9 | Probes `wasm-manifest` (a planted libuv digest), `wasm-import` (a declared `env.probe` … | M6 | pass |
+| L-web1 | Display only: every verdict, ranking, plan + sentence on screen comes from the engine's … | M10 | pass |
+| L-web2 | The address hash holds the view. A linked `whatif` spec goes to the engine unparsed … | M10 | H4 H85 H86 H121 H122 |
+| L-web3 | A record problem (the server cannot read the claims and facts: `no-trace` / … | M10 | H86 H122 |
+| L-web4 | Responsiveness (kernel.md U-*): the GUI reads one `web/lookups.js` index per adopted … | M10 | H85 H123 H124 H125 H126 H127 H128 |
+| L-web5 | DOM built with `createElement` / `textContent` / `append`; HTML-string sinks … | M11 | pass |
+| L-web6 | No build step: ES modules typed by JSDoc, checked by `tsc -p web` (strict, … | M10 | pass |
+| L-web7 | Browser checks run in Playwright's bundled Chromium (it honors reduced-motion … | M10 | pass |
+| L-web8 | e2e limits are sized for a host loaded to about 2.6× its CPUs (measured there: … | M10 | pass |
+| L-web9 | Palette = the custom properties atop `web/style.css` (paper, panel, ink, conductor, … | M11 | H142 |
+| L-web10 | Selectors are classes (stylelint: no IDs, specificity ≤ 0,2,1): IDs exist for JS … | M11 | H137 |
+| L-web11 | Readable text stays selectable: no sentence, title or fact text inside a `<button>` (a … | M11 | H140 |
+| L-web12 | `web/app.js` starts last (`readHash`, `wire`, `load` at the module's end): an exported … | M10 | pass |
+| L-web13 | `web/words.js` `verdicts` = the engine's `State.verdict`, one word per state … | M10 | pass |
+| L-web14 | Fonts vary by browser (the stack ends in `system-ui`, which resolves per system, e.g. … | M11 | H143 |
+| L-web15 | UI floor checks (`.agent/law/design.md` quality floor; e2e `gui.spec.js`): every … | M11 | pass |
+| L-web16 | Tour (`web/tour.js`): a card never covers its step's spotlight — e2e walks every step … | M11 | H136 |
 
 ## B — baseline (MAIN): a red step or failed run = a finding
 
 | id | asks | verdict |
 |---|---|---|
-| B1 | full gate at `3a01d43`: `main` CI `gate` (every shard + portability) + `codeql` green, no open code-scanning alert, no unclassified red; full gate on vflab | unknown |
-| B2 | `bash tools/gate-probe.sh`: every probe fires its named cause | unknown |
-| B3 | `lake build fvtrace && .lake/build/bin/fvtrace --help`, `lake test`, the three smoke probes | unknown |
-| B4 | every `fvtrace` command by its documented invocation on both examples + a fresh project; exit codes + output vs README | unknown |
-| B5 | `fvtrace serve` (+ `--token-file`, `--no-browser`): GUI, a what-if, details, tour, Diagrams \| Text; screenshots inspected, desktop + phone | unknown |
-| B6 | exported page (`file://`): recorded view, a stacked what-if, details; a bundle served by a colleague's `serve` | unknown |
-| B7 | dev tools driven: `fast-gate.sh`, `ci-gate.sh`, `compare.sh`, `release.sh package\|check`, `mutate.mjs --list`, `vendor-hacl.sh --verify`, `pin-wasm.sh` + `pin-tool.sh` re-pin = no diff, `renovate.sh`, `wasm-repro.sh`, `gate-ledger.sh summary`, `.agent/spec-lint` | unknown |
+| B1 | full gate at `3a01d43`: `main` CI `gate` (every shard + portability) + `codeql` green, no open code-scanning alert, no unclassified red; full gate on vflab | pass (CI gate 51288874233 + codeql 51288874064; vflab full gate rc 0, 241.5 s) |
+| B2 | `bash tools/gate-probe.sh`: every probe fires its named cause | H50 (183 of 184 fired; `scale-pass` red under host load) |
+| B3 | `lake build fvtrace && .lake/build/bin/fvtrace --help`, `lake test`, the three smoke probes | pass |
+| B4 | every `fvtrace` command by its documented invocation on both examples + a fresh project; exit codes + output vs README | H26 H148 |
+| B5 | `fvtrace serve` (+ `--token-file`, `--no-browser`): GUI, a what-if, details, tour, Diagrams \| Text; screenshots inspected, desktop + phone | H68 |
+| B6 | exported page (`file://`): recorded view, a stacked what-if, details; a bundle served by a colleague's `serve` | pass |
+| B7 | dev tools driven: `fast-gate.sh`, `ci-gate.sh`, `compare.sh`, `release.sh package\|check`, `mutate.mjs --list`, `vendor-hacl.sh --verify`, `pin-wasm.sh` + `pin-tool.sh` re-pin = no diff, `renovate.sh`, `wasm-repro.sh`, `gate-ledger.sh summary`, `.agent/spec-lint` | pass |
 | B8 | `bash tools/scale.sh --assert` on the reference host (P-bound + U-time) | unknown |
-| B9 | release workflow without a publish (`ci/release-*` dry run) + the re-check of `v0.1.0` | unknown |
+| B9 | release workflow without a publish (`ci/release-*` dry run) + the re-check of `v0.1.0` | pass (dry run: gate 51302907540 + release 51302907293, all four platforms at 51327766800; v0.1.0 re-check 51307419536) |
 | B10 | fuzz campaign (`fuzz.yml`'s latest runs + one at the closing commit's engine) | unknown |
 | B11 | mutation credit: each tested file's last recorded campaign vs its changes since; a campaign over every uncredited change, each survivor ruled by a non-author | unknown |
-| B12 | dead Lean code: constants of the project no binary's `main`, no Spec claim's proof + no test reaches (computed from the built environment) | unknown |
+| B12 | dead Lean code: constants of the project no binary's `main`, no Spec claim's proof + no test reaches (computed from the built environment) | H149 |
 
 ## T — `CLAUDE.md` + `.agent/law/` conformance (lens × clause that binds a tracked file; reviewer-22): tool-decidable → its gate check named + fired on a planted bad input; judgment → adjudicated over the files it binds
 
 | id | clause | verdict |
 |---|---|---|
-| T1 | Execution: tools + env installed project-local; what the host must hold = `ops.md` Env | unknown |
-| T2 | Execution: `.gitignore` current; a full gate + every `Artifacts` command leaves no untracked, unignored file | unknown |
-| T3 | Execution: gate command + fast gate recorded in `.claude/rules/` | unknown |
-| T4 | Authoring: agent-read text (comments, rules, contracts, `spec.md`, `deferred.md`, scripts' messages) dense + symbol-forward, one-token symbols (`→ = +`, never `⇒ ≥ ≈`); unhelpful, implicit, obsolete, redundant content out | unknown |
-| T5 | Authoring: rules, facts + warnings plain, without provenance (dates, discovery events, origin stories) | unknown |
-| T6 | Authoring: future-facing text states the desired action positively | unknown |
-| T7 | Authoring: one scope per durable rule (nothing stated twice across `CLAUDE.md`, law, rules, `spec.md`, contracts); machine-bound facts in `CLAUDE.local.md` alone | unknown |
-| T8 | Authoring: `.claude/rules/`: repo-wide law bare + small, area-bound law under `paths:`; each rule = live law + why; a multi-step recipe = a committed script the rule names; frontmatter quoted + parses; every glob matches a tracked file | unknown |
-| T9 | Authoring: human-facing surfaces (README, SECURITY, `--help`, CLI messages, GUI copy, skill text a user reads) in ASD-STE100 register: short sentences, one idea, active voice, definite modality, full forms, fixed terminology; no filler | unknown |
-| T10 | Engineering: comments = the why; code states the what | unknown |
-| T11 | Session flow: `.agent/spec.md` shape (five sections, live lines alone, `Tasks` pointer last, `Phase` state); `spec-lint` fires | unknown |
-| T12 | Session flow: `.agent/deferred.md` = one entry + acceptance check each, none stale; finished work in `.agent/archive/` | unknown |
-| T13 | Session flow: template copies (`CLAUDE.md`, `.agent/law/`, `.claude/agents/`, `.agent/spec-lint`) byte-equal to the template; a departed clause = a keyed `.claude/rules/` ruling | unknown |
-| T14 | `late.md` Gate: each step's wall-clock + verdict printed (a suite: its slowest tests) + appended to the ledger; full gate cost: a dominating step, campaign-tier work inside the per-commit gate | unknown |
-| T15 | `late.md` Gate `CI gate` + usefulness: CI runs the full gate as a fan-out; each red classified; queued gate bugs fixed; long searches in scheduled CI | unknown |
-| T16 | `late.md` Engineering: a deterministic check owns every rule a tool can decide; each purpose-built check ships its failing input + its firing recorded in a `paths:` rule | unknown |
-| T17 | `late.md` Engineering: untrusted-input readers + memory-unsafe code each hold a coverage-guided fuzz target; the gate replays seeds + crashes; generator seeds fixed | unknown |
-| T18 | `late.md` Engineering: tier declared per unit (`units.md`), evidence fits the tier; a gate behind a durable claim reruns from committed state; generated artifacts = one idempotent committed script each | unknown |
-| T19 | `design.md` UI quality floor (responsive to mobile, visible keyboard focus, reduced motion, contrast, palette check, flat CSS specificity), each with a firing check | unknown |
+| T1 | Execution: tools + env installed project-local; what the host must hold = `ops.md` Env | H62 |
+| T2 | Execution: `.gitignore` current; a full gate + every `Artifacts` command leaves no untracked, unignored file | pass |
+| T3 | Execution: gate command + fast gate recorded in `.claude/rules/` | H63 |
+| T4 | Authoring: agent-read text (comments, rules, contracts, `spec.md`, `deferred.md`, scripts' messages) dense + symbol-forward, one-token symbols (`→ = +`, never `⇒ ≥ ≈`); unhelpful, implicit, obsolete, redundant content out | H21 H59 H63 |
+| T5 | Authoring: rules, facts + warnings plain, without provenance (dates, discovery events, origin stories) | H59 |
+| T6 | Authoring: future-facing text states the desired action positively | pass |
+| T7 | Authoring: one scope per durable rule (nothing stated twice across `CLAUDE.md`, law, rules, `spec.md`, contracts); machine-bound facts in `CLAUDE.local.md` alone | H60 |
+| T8 | Authoring: `.claude/rules/`: repo-wide law bare + small, area-bound law under `paths:`; each rule = live law + why; a multi-step recipe = a committed script the rule names; frontmatter quoted + parses; every glob matches a tracked file | H41 H64 |
+| T9 | Authoring: human-facing surfaces (README, SECURITY, `--help`, CLI messages, GUI copy, skill text a user reads) in ASD-STE100 register: short sentences, one idea, active voice, definite modality, full forms, fixed terminology; no filler | H61 |
+| T10 | Engineering: comments = the why; code states the what | H21 |
+| T11 | Session flow: `.agent/spec.md` shape (five sections, live lines alone, `Tasks` pointer last, `Phase` state); `spec-lint` fires | H41 H59 |
+| T12 | Session flow: `.agent/deferred.md` = one entry + acceptance check each, none stale; finished work in `.agent/archive/` | H41 |
+| T13 | Session flow: template copies (`CLAUDE.md`, `.agent/law/`, `.claude/agents/`, `.agent/spec-lint`) byte-equal to the template; a departed clause = a keyed `.claude/rules/` ruling | pass |
+| T14 | `late.md` Gate: each step's wall-clock + verdict printed (a suite: its slowest tests) + appended to the ledger; full gate cost: a dominating step, campaign-tier work inside the per-commit gate | H65 |
+| T15 | `late.md` Gate `CI gate` + usefulness: CI runs the full gate as a fan-out; each red classified; queued gate bugs fixed; long searches in scheduled CI | H22 H35 H40 |
+| T16 | `late.md` Engineering: a deterministic check owns every rule a tool can decide; each purpose-built check ships its failing input + its firing recorded in a `paths:` rule | H22 H35 H40 H41 H62 H63 H64 H65 H66 H67 H68 |
+| T17 | `late.md` Engineering: untrusted-input readers + memory-unsafe code each hold a coverage-guided fuzz target; the gate replays seeds + crashes; generator seeds fixed | H22 H40 H66 H67 |
+| T18 | `late.md` Engineering: tier declared per unit (`units.md`), evidence fits the tier; a gate behind a durable claim reruns from committed state; generated artifacts = one idempotent committed script each | H63 |
+| T19 | `design.md` UI quality floor (responsive to mobile, visible keyboard focus, reduced motion, contrast, palette check, flat CSS specificity), each with a firing check | H68 |
 
 ## Security pointers (MAIN alone; a defect met on another lens)
 
@@ -353,7 +353,7 @@ Definitive code review of the implementation at `3a01d43` (code, tests, gates, c
 | H146 | M12 S | minor | `tests/fixtures/synthetic.trace.json:6` | the fixture says it exercises "every trace feature", it leaves some out (r20 register) | text | fixed b7ddf24 |
 | H147 | M5 C | minor | `Fvtrace/Cli.lean:617` | `review` replaces the trace without the check `pin` + `verify` make that nobody changed it meanwhile (r9 register) | the same guard; test | fixed e973c80 |
 | H148 | M5 S | minor | `Fvtrace/Args.lean:44` | a usage error reads "expected 1 arguments, got 0" (MAIN, B4); `--reviewer --note` signs as "--note" (r9 register) | texts; an option name in place of a value is refused | fixed e973c80 |
-| H149 | all K · B12 | minor | `Fvtrace/Json.lean` | derived instances nobody uses (BEq, DecidableEq, Hashable, Inhabited on a dozen types), exports without an importer (MAIN, B12) | the instance scan of B12 empty | fixed pending |
+| H149 | all K · B12 | minor | `Fvtrace/Json.lean` | derived instances nobody uses (BEq, DecidableEq, Hashable, Inhabited on a dozen types), exports without an importer (MAIN, B12) | the instance scan of B12 empty | fixed 225cf08 |
 | H150 | M1 C | minor | `c/fvtrace_digest.c:20` | the external class is registered without synchronization: two first uses at once race (C11 undefined; `fvtrace` itself hashes on the main thread first) (r1-F2) | ThreadSanitizer witness clean | fixed e973c80 |
 | H151 | M1 V L-testing2 | minor | `tools/lean-style.sh:27` | a shipped module may import `FvtraceFuzz` (dev-only; testing.md) unseen (r1-F6) | probe `layout` plants the import | fixed b011ed0 |
 | H152 | M1 S | minor | `skill/fvtrace/references/trace-format.md:3` | text rule stated as "non-empty", `artifacts` shown as required, the decoder's message says the same; `Encode.lean:8` omits two dropped defaults (r1-F7 + register) | texts = kernel.md D-text + the encoder | fixed e973c80 |
