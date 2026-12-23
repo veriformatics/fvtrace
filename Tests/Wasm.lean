@@ -282,7 +282,7 @@ def fetchTests : TestM Unit := do
     let failing ← script dir "py-failing" "echo True; exit 1"
     let good ← script dir "py-good" "echo True"
     let missing := (dir / "py-missing").toString
-    -- Output that is not UTF-8 makes the probe throw (a missing command exits 255 instead).
+    -- Output that is not UTF-8 makes the probe throw, as a missing command does.
     let garbled ← script dir "py-garbled" "printf '\\377True\\n'"
     checkEq "wasm: Python = the first candidate that runs, exits 0 and is 3.10 or later"
       (← Build.pythonFrom [old.toString, failing.toString, missing, garbled.toString,

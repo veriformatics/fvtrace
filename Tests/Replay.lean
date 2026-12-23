@@ -227,7 +227,7 @@ def tests : TestM Unit := do
     let (rc, _, _) ← capture (Cli.runIn env ["verify", "--run", "--trace",
       (dir / "raw.json").toString])
     checkEq "replay: verify on a trace that is not well-formed rc (nothing runs)" rc 1
-    check "replay: a missing program fails"
-      (count out "O1: failed (exit 255)" + count out "O1: failed (cannot start" == 1) out
+    check "replay: a missing program cannot start"
+      (count out "O1: failed (cannot start: " == 1) out
 
 end Tests.Replay

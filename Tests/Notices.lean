@@ -204,10 +204,8 @@ def matrixTests : TestM Unit := withFixture fun f => do
           | "changed" => "output changed"
           | _ => "cannot start"
         let matchNotice := days.2.any fun today =>
-          let want := if pass then none
+          got == if pass then none
             else if outcome == "unpinned" then old else some (notice today reason)
-          if outcome == "missing" then got == want || got == some (notice today "exit 255")
-          else got == want
         let tag := s!"notices matrix: {mode}/{outcome}/prior={prior}"
         check (tag ++ " result + notice")
           (rc == (if pass then 0 else 1) && matchNotice) (out ++ err)

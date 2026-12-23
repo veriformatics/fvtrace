@@ -89,7 +89,7 @@ def run (cwd : System.FilePath) (command : List String) (timeout : Option Nat) :
       pure (some (← child.wait))
     | some s =>
       -- The deadline covers exit and both pipes' end (a child may hold a pipe after its parent
-      -- exits); `tryWait` reaps once, so its code is kept, never waited for again.
+      -- exits).
       let limit := deadline (← IO.monoMsNow) s
       let mut code : Option UInt32 := none
       let mut killed := false
