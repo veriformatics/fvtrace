@@ -413,6 +413,32 @@ srv.serve_forever()' "$dir/srv" "$dir/port" &
     wait "$pid" 2>/dev/null || true
 }
 
+# A pinned `.zip` (Windows' elan-init) unpacks with no `unzip` on PATH (GitHub's Windows image
+# dropped it): PATH = links to every program on it but unzip; the archive waits in the cache.
+probe_fetch_zip() {
+    local dir="$backup/zip" links="$backup/no-unzip" plat d
+    local -a dirs
+    mkdir -p "$dir" "$links"
+    printf '#!/bin/sh\necho planted\n' >"$dir/planted"
+    (cd "$dir" && python3 -I -m zipfile -c planted-1.0.0.zip planted)
+    IFS=: read -ra dirs <<<"$PATH"
+    for d in "${dirs[@]}"; do ln -s "$d"/* "$links/" 2>/dev/null; done
+    rm -f "$links/unzip"
+    keep tools/tools.lock
+    keep .tools/bin/planted
+    keep .tools/bin/.planted.stamp
+    keep .tools/cache/planted-1.0.0.zip
+    cp "$dir/planted-1.0.0.zip" .tools/cache/
+    for plat in linux-x86_64 linux-aarch64 darwin-x86_64 darwin-aarch64; do
+        printf 'planted 1.0.0 %s %s https://planted.invalid/planted-1.0.0.zip\n' "$plat" \
+            "$(sha256sum "$dir/planted-1.0.0.zip" | cut -d' ' -f1)" >>tools/tools.lock
+    done
+    # shellcheck disable=SC2016 # the inner script's own expansions
+    allow fetch-zip env PATH="$links" bash -c '
+        ! command -v unzip && bash tools/fetch-tools.sh planted && cmp "$1" .tools/bin/planted' \
+        _ "$dir/planted"
+}
+
 # The Lean stages refuse a `lean` at another version than lean-toolchain's before any build: a
 # planted `lean` (version 9.9.9) goes first on PATH after gate.sh's own PATH setup, so a
 # project-local elan cannot shadow it.
@@ -1048,7 +1074,7 @@ probe_dispatch() {
 
 probes=("$@")
 [[ ${#probes[@]} -gt 0 ]] ||
-    probes=(lean_style fanout meta trust trust_implemented_by capability replay_policy trust_cache audit vendor cli lean_pure palette assets engine examples wasm scale compare release locks dispatch mutate install release_guard release_tmpdir c_headers load ledger fast_engine together empty_inputs layout renovate provision install_dir fetch_retry lean_version skill_frontmatter leftovers filler ci_gate meta_lint fuzz)
+    probes=(lean_style fanout meta trust trust_implemented_by capability replay_policy trust_cache audit vendor cli lean_pure palette assets engine examples wasm scale compare release locks dispatch mutate install release_guard release_tmpdir c_headers load ledger fast_engine together empty_inputs layout renovate provision install_dir fetch_retry fetch_zip lean_version skill_frontmatter leftovers filler ci_gate meta_lint fuzz)
 for p in "${probes[@]}"; do
     if ! declare -F "probe_$p" >/dev/null; then
         printf 'unknown probe: %s\n' "$p" >&2

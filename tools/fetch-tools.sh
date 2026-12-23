@@ -32,6 +32,21 @@ awk '!/^#/ && NF == 5 {
     if (index($5, $2) == 0) { printf "fetch-tools: %s %s: %s does not name version %s\n", $1, $3, $5, $2; bad = 1 }
 } END { exit bad }' "$root/tools/tools.lock" >&2 || exit 1
 
+# unpack <archive> <folder>. A `.zip` (Windows' elan-init) goes through Python, as in
+# tools/release.sh: GitHub's Windows image dropped `unzip`, its GNU tar reads no zip, and every build
+# needs Python anyway. -I: a module in the current folder never stands in for zipfile.
+unpack() {
+    local python
+    if [[ "$1" != *.zip ]]; then
+        tar -xzf "$1" -C "$2"
+    elif python="$(command -v python || command -v python3)"; then
+        "$python" -I -m zipfile -e "$1" "$2"
+    else
+        printf 'fetch-tools: %s needs Python to unpack\n' "$(basename "$1")" >&2
+        return 1
+    fi
+}
+
 wanted=("$@")
 found=0
 while read -r name version plat digest url; do
@@ -73,7 +88,7 @@ while read -r name version plat digest url; do
         exit 1
     fi
     work="$(mktemp -d)"
-    if [[ "$archive" == *.zip ]]; then unzip -q "$archive" -d "$work"; else tar -xzf "$archive" -C "$work"; fi
+    unpack "$archive" "$work"
     member="$(find "$work" -type f -name "$exe" | head -n 1)"
     if [[ -z "$member" ]]; then
         printf 'fetch-tools: %s archive holds no %s binary\n' "$name" "$exe" >&2
