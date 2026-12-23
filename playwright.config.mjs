@@ -13,7 +13,7 @@ export default defineConfig({
   // Per test, setup hook + fixture teardown: a loaded host stretches every test, e.g.
   // export.spec.js:76 3.9 s → 33.9 s at load 2.6× on 8 CPUs; the limit is for hangs, not speed.
   timeout: 90_000,
-  reporter: "line",
+  reporter: [["line"], ["./tests/e2e/slowest.js"]],
   use: {
     browserName: "chromium",
     headless: true,

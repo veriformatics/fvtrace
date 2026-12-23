@@ -11,6 +11,10 @@ cd -- "$root" || exit 1
 export PATH="$root/.tools/bin:$root/node_modules/.bin:$PATH"
 # shellcheck source=tools/lean-env.sh
 source "$root/tools/lean-env.sh"
+# Switches that narrow a suite or point it at a planted file (a mutation run's focus, a probe): an
+# inherited one would let a stage pass over tests it never ran.
+unset FVTRACE_TEST_AREAS FVTRACE_ENGINE_SEED FVTRACE_PALETTE_CSS FVTRACE_RENOVATE_JSON \
+    FVTRACE_SKILL_MD FVTRACE_SMOKE_BIN NODE_OPTIONS
 
 failed=()
 
@@ -143,7 +147,23 @@ stage_names() { awk 'NF { print $1 }' <<<"$STAGES"; }
 # Every shard STAGES names, once each, in first-use order.
 shard_names() { awk 'NF { for (i = 2; i <= NF; i++) if (!seen[$i]++) print $i }' <<<"$STAGES"; }
 
-tools() { bash tools/fetch-tools.sh && tools_local; }
+tools() {
+    local rc=0
+    bash tools/fetch-tools.sh && tools_local || rc=1
+    node_pinned || rc=1
+    return $rc
+}
+
+# The Node that runs the suites, linters + type checks = .node-version's, as CI installs it.
+node_pinned() {
+    local want have
+    want="$(tr -d '[:space:]' <.node-version)"
+    have="$(node --version 2>/dev/null)"
+    [[ -n "$want" && "$have" == "v$want" ]] && return 0
+    printf 'node: %s is Node %s, .node-version pins %s\n' "$(command -v node || printf 'PATH has none, so it')" \
+        "${have:-?}" "${want:-?}" >&2
+    return 1
+}
 
 # tools_local [name...]: each named tool (default: every name tools/tools.lock pins) resolves to
 # .tools/bin. A scanner stage opens with it, since a red `tools` stops no later stage + a missing
@@ -247,7 +267,8 @@ examples() {
 # The exported page's engine (WebAssembly, run by the page's loader) answers every differential
 # case byte for byte as the native engine does (`kernel.md` E-wasm); Chromium = e2e engine.spec.js.
 # `node --test` over folders, each holding a `*.test.mjs` (an emptied folder would run nothing and
-# read green).
+# read green). Green = every test ran: node exits 0 over skipped + todo tests, and counts a file
+# that registers none (or whose names a filter leaves out) as one passed test named by its path.
 node_tests() {
     local d
     for d in "$@"; do
@@ -257,6 +278,14 @@ node_tests() {
     out="$(node --test "$@" 2>&1)"
     rc=$?
     printf '%s\n' "$out"
+    if [[ "$(grep -cE '^ℹ (skipped|todo|cancelled) 0$' <<<"$out")" -ne 3 ]]; then
+        printf 'node_tests: a test was skipped, left to do or cancelled\n' >&2
+        rc=1
+    fi
+    if grep -E '^✔ .*\.test\.[cm]?js \(' <<<"$out" >&2; then
+        printf 'node_tests: a file ran no test\n' >&2
+        rc=1
+    fi
     # ops.md: a suite names its three slowest parts (top-level tests, by their reported time).
     sed -nE 's/^[✔✖] (.+) \(([0-9.]+)ms\)$/\2\t\1/p' <<<"$out" | sort -t$'\t' -k1,1 -rn | head -3 |
         awk -F'\t' '{ printf "%s%s %.0f ms", (NR > 1 ? ", " : "slowest: "), $2, $1 } END { if (NR) print "" }'
@@ -270,30 +299,35 @@ engine() { node_tests tests/engine/; }
 # (tools/fuzz.sh; scheduled CI fuzz.yml) drive. A panic aborts the replay (LEAN_ABORT_ON_PANIC).
 fuzz() { LEAN_ABORT_ON_PANIC=1 .lake/build/bin/fvtrace-fuzz replay tests/fuzz; }
 
-# What the engine stage reads: the built engine + its loader + worker, its tests + their traces,
-# the export + snapshot code that frames the page + answers natively, the toolchain. The fast gate
-# skips the stage while this key equals its last pass's; the full gate always runs it.
+# What the engine stage reads, by name + content: the page's engine, its loader + worker, the native
+# binaries it is compared with, its tests, their traces + pinned projects, Node's version. The fast
+# gate skips the stage while this key equals its last pass's; the full gate always runs it. An input
+# that cannot be read → no key (rc 1), so nothing is skipped.
 engine_key() {
-    cat .lake/build/wasm/engine.wasm web/engine.js web/worker.js tests/engine/*.mjs \
-        examples/*/trace.json tests/fixtures/*.json Fvtrace/Export.lean Fvtrace/Snapshot.lean \
-        Tests/Snapshot.lean TestMain.lean lean-toolchain 2>/dev/null | sha256sum | cut -d' ' -f1
+    local files sums
+    mapfile -d '' -t files < <(git ls-files -z -co --exclude-standard -- web/engine.js web/worker.js \
+        tests/engine tests/fixtures examples .node-version)
+    [[ ${#files[@]} -gt 0 ]] || return 1
+    sums="$(sha256sum -- "${files[@]}" .lake/build/wasm/engine.b64 .lake/build/bin/fvtrace \
+        .lake/build/bin/fvtrace-tests)" || return 1
+    sha256sum <<<"$sums" | cut -d' ' -f1
 }
 
 # Claims ↔ proofs ↔ axioms ↔ escape hatches, then every proof's closure replayed through the
 # independent kernels bundled with Lean (`lake check --paranoid`).
 trust() { lean_pinned && bash tools/trust.sh; }
 
+# NUL-separated: git quotes a name outside ASCII on its line output, and the tool then finds no file.
 prettier_files() {
-    git ls-files -co --exclude-standard -- 'web/*' 'tests/e2e/*' 'tests/engine/*' 'tests/schema/*' 'tests/palette/*' 'tests/renovate/*' 'tests/skill/*' 'schema/*' \
-        'tools/*.mjs' ':(top,glob)*.json' ':(top,glob)*.mjs' ':(top,glob).*.json' '.github/*' |
-        grep -v -e '^lake-manifest.json$'
+    git ls-files -z -co --exclude-standard -- '*.js' '*.mjs' 'web/*' 'tests/schema/*' 'tests/e2e/*' \
+        'schema/*' '.github/*' ':(top,glob)*.json' ':(top,glob).*.json' ':!lake-manifest.json'
 }
 
-js_format() { prettier_files | xargs -r prettier --check; }
+js_format() { prettier_files | xargs -0 prettier --check; }
 
 js_lint() {
     local rc=0
-    oxlint --type-aware --deny-warnings web tests/e2e tests/engine tests/schema tests/palette tests/renovate tools ./*.mjs || rc=1
+    oxlint --type-aware --deny-warnings web tests tools ./*.mjs || rc=1
     stylelint 'web/**/*.css' || rc=1
     html-validate web || rc=1
     return $rc
@@ -489,10 +523,12 @@ spec() {
 # CLAUDE.md Authoring's filler words, cut from the human-facing text outside the GUI: README,
 # SECURITY, the skill, the CLI's help + messages (the Lean sources). GUI copy = review judgment.
 filler() {
-    local hits
-    hits="$(git grep -n -i -w -E 'simply|robust(ly)?|seamless(ly)?|leverag(e|es|ed|ing)' -- \
+    local hits rc
+    hits="$(git grep --untracked -n -i -w -E 'simply|robust(ly)?|seamless(ly)?|leverag(e|es|ed|ing)' -- \
         README.md SECURITY.md skill Fvtrace Main.lean)"
-    [[ -z "$hits" ]] && return 0
+    rc=$?
+    [[ $rc -eq 1 ]] && return 0
+    [[ $rc -eq 0 ]] || { printf 'filler: git grep failed (rc %d)\n' "$rc" >&2; return 1; }
     printf 'filler: words that human-facing text cuts (CLAUDE.md Authoring):\n%s\n' "$hits" >&2
     return 1
 }
@@ -502,12 +538,13 @@ filler() {
 shell() {
     local files=()
     tools_local shellcheck || return 1
-    mapfile -t files < <(
-        git ls-files -co --exclude-standard -- '*.sh'
-        git ls-files -co --exclude-standard -z -- ':!*.sh' | xargs -0 awk 'FNR == 1 {
-            if (/^#!(\/usr)?\/bin\/(env +)?(ba)?sh([ \t]|$)/) print FILENAME
+    mapfile -d '' -t files < <(
+        git ls-files -z -co --exclude-standard -- '*.sh'
+        git ls-files -z -co --exclude-standard -- ':!*.sh' | xargs -0 awk 'FNR == 1 {
+            if (/^#!(\/usr)?\/bin\/(env +)?(ba)?sh([ \t]|$)/) printf "%s%c", FILENAME, 0
             nextfile }'
     )
+    [[ ${#files[@]} -gt 0 ]] || { printf 'shell: no script selected\n' >&2; return 1; }
     shellcheck -- "${files[@]}"
 }
 
@@ -549,8 +586,9 @@ untracked() { git ls-files --others --exclude-standard | LC_ALL=C sort; }
 # A gate run leaves no untracked, unignored file: each new one = an output .gitignore lacks, or a
 # stage that no longer cleans up after itself. $1 = `untracked` before the run.
 leftovers() {
-    local new
-    new="$(LC_ALL=C comm -13 <(printf '%s\n' "$1") <(untracked))"
+    local new now
+    now="$(untracked)" || { printf 'leftovers: git cannot list the untracked files\n' >&2; return 1; }
+    new="$(LC_ALL=C comm -13 <(printf '%s\n' "$1") <(printf '%s\n' "$now"))" || return 1
     [[ -z "$new" ]] && return 0
     printf 'leftovers: the run left files that are neither tracked nor ignored:\n%s\n' "$new" >&2
     return 1
@@ -559,14 +597,17 @@ leftovers() {
 main() {
     local start shard="" rows row name shards secs before
     if [[ $# -gt 0 ]]; then
-        if [[ $# -ne 2 || "$1" != --shard ]] || ! shard_names | grep -x -F -- "$2" >/dev/null; then
+        # Whole names, compared one by one: a line feed in the argument would read as several patterns.
+        if [[ $# -eq 2 && "$1" == --shard ]]; then
+            for name in $(shard_names); do [[ "$2" != "$name" ]] || shard="$name"; done
+        fi
+        if [[ -z "$shard" ]]; then
             printf 'usage: tools/gate.sh [--shard %s]\n' "$(shard_names | paste -sd'|' -)" >&2
             exit 2
         fi
-        shard="$2"
     fi
     start="$(stamp)"
-    before="$(untracked)"
+    before="$(untracked)" || { printf 'gate: git cannot list the untracked files\n' >&2; exit 1; }
     ledger_begin "gate${shard:+:$shard}"
     # An array, not a `while read` loop: stages keep the caller's stdin.
     mapfile -t rows <<<"$STAGES"

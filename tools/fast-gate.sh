@@ -24,13 +24,13 @@ stage cli cli
 stage examples examples
 stage fuzz fuzz
 engine_seen=.lake/fast-gate/engine.key
-key="$(engine_key)"
-if [[ -f "$engine_seen" && "$(<"$engine_seen")" == "$key" ]]; then
+key="$(engine_key)" || key=""
+if [[ -n "$key" && -f "$engine_seen" && "$(<"$engine_seen")" == "$key" ]]; then
     skip_engine=1
 else
     before=${#failed[@]}
     stage engine engine
-    if [[ ${#failed[@]} -eq $before ]]; then
+    if [[ -n "$key" && ${#failed[@]} -eq $before ]]; then
         mkdir -p "${engine_seen%/*}" && printf '%s\n' "$key" >"$engine_seen"
     fi
 fi

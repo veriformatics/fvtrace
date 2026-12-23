@@ -12,7 +12,7 @@ const css = readFileSync(
 );
 /** @type {Record<string, string>} */
 const palette = Object.fromEntries(
-  [...css.matchAll(/--([a-z-]+):\s*(#[0-9a-f]{3,6})/g)].map((m) => [m[1] ?? "", m[2] ?? ""]),
+  [...css.matchAll(/--([a-z-]+):\s*([^;]+);/g)].map((m) => [m[1] ?? "", m[2]?.trim() ?? ""]),
 );
 
 /** @param {string} name */
@@ -21,6 +21,7 @@ function color(name) {
   assert.ok(hex, `--${name} is defined`);
   const c = parse(hex);
   assert.ok(c, `--${name} parses`);
+  assert.equal(c.alpha ?? 1, 1, `--${name} is opaque (contrast is computed on the color alone)`);
   return c;
 }
 

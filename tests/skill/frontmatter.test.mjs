@@ -26,14 +26,18 @@ const nonString = [
   /^[0-9]{4}-[0-9]{1,2}-[0-9]{1,2}(?:(?:[Tt]|[ \t]+)[0-9]{1,2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]*)?(?:[ \t]*(?:Z|[-+][0-9]{1,2}(?::[0-9]{2})?))?)?$/,
 ];
 
+/** A character YAML refuses (outside `c-printable`) or reads as a line end in one version alone. */
+const unprintable =
+  /[^\t\n\r\x20-\x7E\xA0-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]|[\u2028\u2029\uFEFF]/u;
+
 /** A value's string, or the reason a YAML parser could read it otherwise. @param {string} v
  * @returns {{ value: string } | { error: string }} */
-export function scalar(v) {
+function scalar(v) {
   if (v === "") return { error: "an empty value" };
   if (v.startsWith('"')) {
     if (v.length < 2 || !v.endsWith('"')) return { error: "a double-quoted value left open" };
     try {
-      return { value: JSON.parse(v) };
+      return { value: String(JSON.parse(v)) };
     } catch {
       return { error: "a double-quoted value with an escape outside JSON's" };
     }
@@ -59,7 +63,7 @@ export function scalar(v) {
 
 /** The frontmatter's fields + every error as `SKILL.md:<line>: <field>: <reason>`.
  * @param {string} text @returns {{ fields: Fields, errors: string[] }} */
-export function frontmatter(text) {
+function frontmatter(text) {
   /** @type {Fields} */
   const fields = {};
   /** @type {string[]} */
@@ -78,6 +82,10 @@ export function frontmatter(text) {
       errors.push(`${at}: a tab (YAML indents with spaces)`);
       continue;
     }
+    if (unprintable.test(line)) {
+      errors.push(`${at}: a character YAML does not print`);
+      continue;
+    }
     // YAML strips every separator space after the colon before it types the value.
     const top = /^([a-z][a-z0-9-]*):(?: +(.*))?$/.exec(line);
     const nested = /^ {2}([a-z][a-z0-9-]*): +(.*)$/.exec(line);
@@ -88,6 +96,8 @@ export function frontmatter(text) {
     }
     const key = m[1] ?? "";
     const path = top ? key : `${mapKey}.${key}`;
+    if (nonString.some((r) => r.test(key)))
+      errors.push(`${at}: ${path}: a key YAML reads as a non-string`);
     if (seen.has(path)) errors.push(`${at}: ${path}: named twice`);
     seen.add(path);
     if (top && m[2] === undefined) {
@@ -103,11 +113,18 @@ export function frontmatter(text) {
   return { fields, errors };
 }
 
-test("SKILL.md's frontmatter parses as YAML and carries the Agent Skills fields", () => {
+void test("SKILL.md's frontmatter parses as YAML and carries the Agent Skills fields", () => {
   const { fields, errors } = frontmatter(skill);
-  const known = ["name", "description", "license", "compatibility", "metadata", "allowed-tools"];
+  const known = new Set([
+    "name",
+    "description",
+    "license",
+    "compatibility",
+    "metadata",
+    "allowed-tools",
+  ]);
   for (const [key, v] of Object.entries(fields)) {
-    if (!known.includes(key)) errors.push(`SKILL.md: ${key}: not an Agent Skills field`);
+    if (!known.has(key)) errors.push(`SKILL.md: ${key}: not an Agent Skills field`);
     else if (key !== "metadata" && typeof v !== "string")
       errors.push(`SKILL.md: ${key}: a mapping; the Agent Skills spec reads a string`);
   }
@@ -123,16 +140,17 @@ test("SKILL.md's frontmatter parses as YAML and carries the Agent Skills fields"
   text("compatibility", 500);
   if (fields["name"] !== "fvtrace") errors.push('SKILL.md: name: not the folder name "fvtrace"');
   const meta = fields["metadata"];
-  const release = typeof meta === "object" ? meta["fvtrace"] : undefined;
+  const named = typeof meta === "object" ? meta["fvtrace"] : undefined;
+  const release = typeof named === "string" ? named : "none";
   if (release !== version)
     errors.push(
-      `SKILL.md: metadata.fvtrace "${String(release)}" != Fvtrace/Version.lean "${String(version)}"`,
+      `SKILL.md: metadata.fvtrace "${release}" != Fvtrace/Version.lean "${String(version)}"`,
     );
   assert.deepEqual(errors, []);
 });
 
-test("the subset refuses what YAML reads otherwise and keeps what it reads as text", () => {
-  const one = (/** @type {string} */ v) => scalar(v);
+void test("the subset refuses what YAML reads otherwise and keeps what it reads as text", () => {
+  const one = scalar;
   assert.deepEqual(one("a: b"), {
     error: 'a plain value holds ": " (YAML reads a mapping); quote it',
   });
@@ -165,4 +183,13 @@ test("the subset refuses what YAML reads otherwise and keeps what it reads as te
     'SKILL.md:2: not a "key: value" line',
   ]);
   assert.deepEqual(frontmatter("---\na: 1\na: 2\n---\n").errors.length, 3);
+  // YAML 1.1 reads `on` + `yes` as one key, true.
+  assert.deepEqual(frontmatter("---\nmetadata:\n  on: a\n  yes: b\n---\n").errors, [
+    "SKILL.md:3: metadata.on: a key YAML reads as a non-string",
+    "SKILL.md:4: metadata.yes: a key YAML reads as a non-string",
+  ]);
+  for (const c of ["\u0001", "\u0085", "\u2028", "\uFEFF"])
+    assert.deepEqual(frontmatter(`---\nd: a${c}b\n---\n`).errors, [
+      "SKILL.md:2: a character YAML does not print",
+    ]);
 });

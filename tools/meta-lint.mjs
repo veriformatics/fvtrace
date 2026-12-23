@@ -1,8 +1,10 @@
 // Shape checks on the repo's own instruction + state files that spec-lint (the shared template's
 // copy) leaves: rule frontmatter = `paths:` + quoted globs alone, each matching a tracked file;
-// every path `.agent/spec.md` Artifacts names exists; each `.agent/deferred.md` entry carries its
-// acceptance check; each retired prototype's tag exists and no prototype tree stays tracked.
-// rc 1 + one line per problem. Run by gate stage `spec`.
+// every path `.agent/spec.md` Artifacts + the rules name exists; each `.agent/deferred.md` entry
+// carries its acceptance check; `units.md` keeps its audit sections + a filled row per unit; rules +
+// state files stay off three signs that cost several tokens; each retired prototype's tag exists and
+// no prototype tree stays tracked; each Lean test suite is reached from Tests.lean. rc 1 + one line
+// per problem. Run by gate stage `spec`.
 import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
 import { matchesGlob } from "node:path";
@@ -10,18 +12,28 @@ import { matchesGlob } from "node:path";
 const git = (/** @type {string[]} */ args) =>
   execFileSync("git", args, { encoding: "utf8" }).split("\n").filter(Boolean);
 const files = git(["ls-files"]);
+const basenames = new Set(files.map((f) => f.slice(f.lastIndexOf("/") + 1)));
+const extension = (/** @type {string} */ name) => /\.(\w+)$/.exec(name)?.[1] ?? "";
+const extensions = new Set(files.map(extension).filter(Boolean));
+/** A text file's content without a BOM, its lines ended by a line feed alone. */
+const read = (/** @type {string} */ file) =>
+  readFileSync(file, "utf8")
+    .replace(/^\uFEFF/, "")
+    .replaceAll("\r\n", "\n");
 const tracked = (/** @type {string} */ glob) =>
   files.some((f) => f === glob || matchesGlob(f, glob.endsWith("/") ? `${glob}**` : glob));
 /** @type {string[]} */
 const problems = [];
 
+const rules = readdirSync(".claude/rules")
+  .filter((n) => n.endsWith(".md"))
+  .map((n) => `.claude/rules/${n}`)
+  .toSorted();
+
 // Rules: CC reads `paths:` alone; a richer YAML would need a parser the toolchain lacks, so any
 // other shape fails here. Globs are quoted (a leading `*` or `{` would start a YAML alias or map).
-for (const name of readdirSync(".claude/rules")
-  .filter((n) => n.endsWith(".md"))
-  .toSorted()) {
-  const file = `.claude/rules/${name}`;
-  const lines = readFileSync(file, "utf8").split("\n");
+for (const file of rules) {
+  const lines = read(file).split("\n");
   if (lines[0] !== "---") continue;
   const end = lines.indexOf("---", 1);
   if (end < 0) {
@@ -48,8 +60,7 @@ const sections = (text) => {
   let name = "";
   let fence = "";
   let size = 0;
-  for (const raw of text.replace(/^\uFEFF/, "").split("\n")) {
-    const line = raw.replace(/\r$/, "");
+  for (const line of text.split("\n")) {
     const t = line.replace(/^ {0,3}/, "");
     const c = t[0] ?? "";
     let n = 0;
@@ -69,16 +80,58 @@ const sections = (text) => {
   return out;
 };
 
-const spec = readFileSync(".agent/spec.md", "utf8");
-// Artifacts: a backticked token with a `/` or a `.` whose first segment is a tracked top-level
-// entry = a repo path (commands, flags, hosts + built outputs fall outside).
-const artifacts = (sections(spec).get("Artifacts") ?? []).join("\n");
+const spec = read(".agent/spec.md");
+// Repo paths in backticks: a token under a tracked top-level entry; in Artifacts also a bare file
+// name or folder of a kind this repo tracks (a missing root file, a misspelled folder). A
+// `<placeholder>` + a Lean module without its `.lean` name no missing file; commands, flags, hosts +
+// built outputs fall outside.
 const tops = new Set(files.map((f) => f.split("/")[0] ?? ""));
-for (const [, token = ""] of artifacts.matchAll(/`([^`\s]+)`/g)) {
-  const first = token.split("/")[0] ?? "";
-  if (/[/.]/.test(token) && tops.has(first) && !tracked(token))
-    problems.push(`.agent/spec.md Artifacts: ${token} matches no tracked file`);
-}
+/** @param {string} where @param {string} text @param {(token: string) => boolean} bare */
+const paths = (where, text, bare) => {
+  for (const [, token = ""] of text.matchAll(/`([^`\s<>]+)`/g))
+    if (
+      ((/[/.]/.test(token) && tops.has(token.split("/")[0] ?? "")) || bare(token)) &&
+      !tracked(token) &&
+      !tracked(`${token}.lean`)
+    )
+      problems.push(`${where}: ${token} matches no tracked file`);
+};
+paths(
+  ".agent/spec.md Artifacts",
+  (sections(spec).get("Artifacts") ?? []).join("\n"),
+  (t) => (extensions.has(extension(t)) || t.endsWith("/")) && !basenames.has(t),
+);
+for (const rule of rules) paths(rule, read(rule), () => false);
+
+// CLAUDE.md Authoring: signs that cost one token.
+const units = read(".agent/contracts/units.md");
+for (const file of [
+  ...rules,
+  ".agent/spec.md",
+  ".agent/deferred.md",
+  ".agent/contracts/kernel.md",
+  ".agent/contracts/units.md",
+])
+  for (const [i, line] of read(file).split("\n").entries())
+    if (/[⇒≥≈]/.test(line)) problems.push(`${file}:${i + 1}: a sign that costs several tokens`);
+
+// units.md: each unit row fills its four cells; the audit + mutation credit that rules point to stay.
+for (const [i, line] of units.split("\n").entries())
+  if (
+    line.startsWith("|") &&
+    line
+      .split(/(?<!\\)\|/)
+      .slice(1, 5)
+      .some((cell) => cell.trim() === "")
+  )
+    problems.push(`.agent/contracts/units.md:${i + 1}: an empty cell`);
+for (const heading of ["Property-test audit", "Mutation credit"])
+  if (
+    ![...sections(units)].some(
+      ([name, body]) => name.startsWith(heading) && body.some((l) => l.startsWith("| ")),
+    )
+  )
+    problems.push(`.agent/contracts/units.md: no table under "## ${heading}"`);
 
 // Retired prototypes live in their tags alone (on origin). A clone holding none of them (a fetch
 // without tags) skips the check; one holding any must hold every named tag.
@@ -94,12 +147,35 @@ for (const f of files.filter((p) => p.startsWith("prototype/")).slice(0, 1))
   problems.push(`${f}: a retired prototype tree stays tracked (its tag holds it)`);
 
 // Deferred entries: a top-level `- ` item + its indented lines; each names its acceptance check.
-const deferred = readFileSync(".agent/deferred.md", "utf8")
-  .split(/^(?=- )/m)
-  .slice(1);
-for (const entry of deferred)
-  if (!/Acceptance:/.test(entry))
+const deferred = read(".agent/deferred.md").split(/^(?=\S)/m);
+for (const entry of deferred.filter((e) => e.startsWith("- ")))
+  if (!/Acceptance:\s*\S/.test(entry))
     problems.push(`.agent/deferred.md: no "Acceptance:" in "${entry.slice(2, 62)}…"`);
+
+// Lean suites: each `def X : TestM Unit` under Tests/ is reached from Tests.lean, by `Tests.<File>.X`
+// there or by name from a reached suite of its own file; an unregistered one would never run.
+const named = (/** @type {string} */ text, /** @type {string} */ suite) =>
+  new RegExp(`(?<![\\w.'])${suite}(?![\\w'])`).test(text);
+const registry = readFileSync("Tests.lean", "utf8").replaceAll(/--.*$/gm, "");
+for (const name of readdirSync("Tests")
+  .filter((n) => n.endsWith(".lean"))
+  .toSorted()) {
+  /** @type {Map<string, string>} */
+  const suites = new Map();
+  for (const block of readFileSync(`Tests/${name}`, "utf8").split(/^(?=\S)/m)) {
+    const m =
+      /^(?:(?:private|protected|partial|noncomputable) )*def ([\w']+)\s*:\s*TestM Unit\b/.exec(
+        block,
+      );
+    if (m?.[1]) suites.set(m[1], block.slice(m[0].length));
+  }
+  const module = `Tests.${name.slice(0, -5)}`;
+  const reached = new Set([...suites.keys()].filter((s) => named(registry, `${module}.${s}`)));
+  for (const s of reached)
+    for (const t of suites.keys()) if (named(suites.get(s) ?? "", t)) reached.add(t);
+  for (const s of suites.keys())
+    if (!reached.has(s)) problems.push(`Tests/${name}: no suite of Tests.lean runs ${s}`);
+}
 
 for (const p of problems) console.error(`meta-lint: ${p}`);
 process.exit(problems.length ? 1 : 0);

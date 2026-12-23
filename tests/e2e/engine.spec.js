@@ -15,7 +15,7 @@ import {
 
 const seed = Number(process.env["FVTRACE_ENGINE_SEED"] ?? "20261022");
 
-test("the page's engine answers every case in Chromium as the native engine does", async ({
+test(`the page's engine answers every case in Chromium as the native engine does (seed ${seed})`, async ({
   page,
 }) => {
   test.setTimeout(600_000);

@@ -70,7 +70,7 @@ def native : TestM Unit := do
   area "differential" Tests.Differential.tests
   area "json-scale" Tests.Json.scaleTests
   area "replay" Tests.Replay.tests
-  area "notices" Tests.Notices.tests
+  Tests.Notices.tests
   area "fields-native" Tests.Fields.nativeTests
   area "snapshot-native" Tests.Snapshot.nativeTests
   area "wasm-native" Tests.Wasm.nativeTests

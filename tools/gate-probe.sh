@@ -20,14 +20,15 @@ restore() {
     local f
     for f in "${!saved[@]}"; do
         if [[ "${saved[$f]}" == absent ]]; then
-            rm -f "$f"
+            rm -rf -- "$f"
+            [[ ! -e "$f" && ! -L "$f" ]]
         else
             cp --preserve=mode "$backup/$(printf '%s' "$f" | tr '/' '_')" "$f"
-            [[ "$(sha256sum "$f" | cut -d' ' -f1)" == "${saved[$f]}" ]] || {
-                printf 'probe: %s did not restore\n' "$f" >&2
-                exit 3
-            }
-        fi
+            [[ "$(sha256sum "$f" | cut -d' ' -f1)" == "${saved[$f]}" ]]
+        fi || {
+            printf 'probe: %s did not restore\n' "$f" >&2
+            exit 3
+        }
     done
     saved=()
 }
@@ -45,7 +46,8 @@ keep() {
 passed=0
 failures=()
 # One probe: runs the command, checks its result against the wanted one, counts it, restores every
-# planted target. `pattern` empty = a negative control (the command must pass).
+# planted target. `pattern` empty = a negative control (the command must pass). rc 126 + 127 = the
+# command never ran, so no check fired.
 probe() {
     local name="$1" pattern="$2" out rc
     shift 2
@@ -54,7 +56,7 @@ probe() {
     if [[ -z $pattern && $rc -eq 0 ]]; then
         printf 'probe %s: passed as expected\n' "$name"
         passed=$((passed + 1))
-    elif [[ -n $pattern && $rc -ne 0 ]] && grep -q -E -- "$pattern" <<<"$out"; then
+    elif [[ -n $pattern && $rc -ne 0 && $rc -ne 126 && $rc -ne 127 ]] && grep -q -E -- "$pattern" <<<"$out"; then
         printf 'probe %s: fired (rc=%d)\n' "$name" "$rc"
         passed=$((passed + 1))
     else
@@ -353,6 +355,9 @@ probe_palette() {
         -e 's/--assumption: #[0-9a-f]*;/--assumption: #8a6000;/' web/style.css >"$css"
     expect palette-simulation 'protan: --verified vs --assumption ΔE 6\.9 < 8' \
         env FVTRACE_PALETTE_CSS="$css" node --test tests/palette/
+    # Its color alone reads as dark ink; drawn, it shows the paper.
+    sed -E 's/--ink: (#[0-9a-f]{6});/--ink: \100;/' web/style.css >"$css"
+    expect palette-alpha '--ink is opaque' env FVTRACE_PALETTE_CSS="$css" node --test tests/palette/
 }
 
 # Tools install project-local (gate `tools`): a pinned name missing from .tools/bin (a fetch that
@@ -380,6 +385,7 @@ class H(http.server.SimpleHTTPRequestHandler):
     def __init__(s, *a, **k): super().__init__(*a, directory=sys.argv[1], **k)
     def do_GET(s):
         seen.append(s.path)
+        open(sys.argv[3], "w").write(str(len(seen)))
         if len(seen) == 1:
             s.send_response(618)
             s.end_headers()
@@ -392,7 +398,7 @@ class H(http.server.SimpleHTTPRequestHandler):
     def log_message(s, *a): pass
 srv = http.server.HTTPServer(("127.0.0.1", 0), H)
 open(sys.argv[2], "w").write(str(srv.server_port))
-srv.serve_forever()' "$dir/srv" "$dir/port" &
+srv.serve_forever()' "$dir/srv" "$dir/port" "$dir/requests" &
     pid=$!
     for ((i = 0; i < 50; i++)); do
         [[ -s "$dir/port" ]] && port="$(<"$dir/port")" && break
@@ -407,7 +413,9 @@ srv.serve_forever()' "$dir/srv" "$dir/port" &
         printf 'planted 1.0.0 %s %s http://127.0.0.1:%s/planted-1.0.0.tar.gz\n' "$plat" \
             "$(sha256sum "$dir/srv/planted-1.0.0.tar.gz" | cut -d' ' -f1)" "$port" >>tools/tools.lock
     done
-    allow fetch-retry timeout 60 bash tools/fetch-tools.sh planted
+    # shellcheck disable=SC2016 # the inner script's own expansions
+    allow fetch-retry timeout 60 bash -c 'bash tools/fetch-tools.sh planted &&
+        cmp "$1/pkg/planted" .tools/bin/planted && [[ "$(<"$1/requests")" == 3 ]]' _ "$dir"
     kill "$pid" 2>/dev/null
     wait "$pid" 2>/dev/null || true
 }
@@ -547,6 +555,9 @@ probe_filler() {
     keep README.md
     printf '\nThis robust tool helps you simply leverage the results.\n' >>README.md
     expect filler '^README\.md:[0-9]+:This robust tool' filler
+    keep Fvtrace/Planted.lean
+    printf 'def planted : String := "simply"\n' >Fvtrace/Planted.lean
+    expect filler-new-file '^Fvtrace/Planted\.lean:1:' filler
 }
 
 # tools/ci-gate.sh on recorded + stubbed GitHub answers: a job cancelled before any step (no
@@ -616,6 +627,34 @@ probe_meta_lint() {
     keep .agent/deferred.md
     printf -- '- A planted entry with no check.\n' >>.agent/deferred.md
     expect meta-lint-deferred 'no "Acceptance:" in "A planted entry' spec
+    # The first byte of the file, an empty check.
+    keep .agent/deferred.md
+    printf -- '- A planted first entry. Acceptance:\n' >.agent/deferred.md
+    expect meta-lint-deferred-first 'no "Acceptance:" in "A planted first' spec
+    keep .agent/spec.md
+    # shellcheck disable=SC2016 # backticks = the spec's literal text
+    sed -i 's/`TestMain.lean`/`TestMissing.lean`/' .agent/spec.md
+    expect meta-lint-root-file 'Artifacts: TestMissing.lean matches no tracked file' spec
+    keep .claude/rules/web.md
+    # shellcheck disable=SC2016 # backticks = the rule's literal text
+    printf '\xef\xbb\xbf---\r\npaths:\r\n  - "missing-planted/**"\r\n---\r\n- `tools/missing-planted.sh` holds a \xe2\x89\xa5 b.\r\n' >.claude/rules/web.md
+    expect meta-lint-crlf 'web.md:3: "missing-planted/\*\*" matches no tracked file' spec
+    keep .claude/rules/web.md
+    # shellcheck disable=SC2016 # backticks = the rule's literal text
+    printf -- '- `tools/missing-planted.sh` holds it.\n' >>.claude/rules/web.md
+    expect meta-lint-rule-tool 'web.md: tools/missing-planted.sh matches no tracked file' spec
+    keep .claude/rules/web.md
+    printf -- '- a \xe2\x89\xa5 b\n' >>.claude/rules/web.md
+    expect meta-lint-sign 'web.md:[0-9]+: a sign that costs several tokens' spec
+    keep .agent/contracts/units.md
+    sed -i '0,/| kernel |/s//| |/' .agent/contracts/units.md
+    expect meta-lint-unit-cell 'units.md:[0-9]+: an empty cell' spec
+    keep .agent/contracts/units.md
+    sed -i 's/^## Mutation credit/## Mutants/' .agent/contracts/units.md
+    expect meta-lint-units-audit 'no table under "## Mutation credit"' spec
+    keep Tests/Planted.lean
+    printf 'import Tests.Harness\nnamespace Tests.Planted\ndef tests : TestM Unit := check "planted" false\nend Tests.Planted\n' >Tests/Planted.lean
+    expect meta-lint-suite 'Tests/Planted.lean: no suite of Tests.lean runs tests' spec
     keep prototype/planted.txt
     mkdir -p prototype && printf 'planted\n' >prototype/planted.txt
     # The index by git's own path: in a linked worktree `.git` is a file.
@@ -1016,13 +1055,22 @@ probe_c_abi() {
 # the key, an untouched tree must keep it.
 probe_fast_engine() {
     # shellcheck disable=SC2016 # the inner script's own expansions
-    local key same=(bash -c 'source tools/gate.sh; [[ "$(engine_key)" == "$1" ]] || {
-        echo "engine inputs changed"; exit 1; }' _)
-    key="$(bash -c 'source tools/gate.sh; engine_key')"
+    local key f same=(bash -c 'source tools/gate.sh; k="$(engine_key)" || { echo "engine input unread"; exit 2; }
+        [[ "$k" == "$1" ]] || { echo "engine inputs changed"; exit 1; }' _)
+    key="$(bash -c 'source tools/gate.sh; engine_key')" || return 1
     allow fast-engine-key-stable "${same[@]}" "$key"
-    keep tests/engine/loader.test.mjs
-    printf '// planted\n' >>tests/engine/loader.test.mjs
-    expect fast-engine-key-change 'engine inputs changed' "${same[@]}" "$key"
+    for f in tests/engine/loader.test.mjs examples/synthetic/project/proofs/Contrast.lean \
+        .lake/build/wasm/engine.b64 .lake/build/bin/fvtrace; do
+        keep "$f"
+        printf '// planted\n' >>"$f"
+        expect "fast-engine-key-${f##*/}" 'engine inputs changed' "${same[@]}" "$key"
+    done
+    keep tests/engine/planted.test.js
+    printf 'throw Error("planted");\n' >tests/engine/planted.test.js
+    expect fast-engine-key-new-test 'engine inputs changed' "${same[@]}" "$key"
+    keep .lake/build/wasm/engine.b64
+    rm .lake/build/wasm/engine.b64
+    expect fast-engine-key-unread 'engine input unread' "${same[@]}" "$key"
 }
 
 # Every pinned scanner missing from .tools/bin (a fetch that installs none) while the host holds
@@ -1065,7 +1113,9 @@ probe_together() {
     expect together-red '^failed: meta$' "${run[@]}" 3
 }
 
-# Stages over a file selection fail on an empty one (an emptied folder or pattern would read green).
+# A stage is green only over checks that ran: an empty selection, a suite whose tests were all
+# skipped or left out by a filter, a focus on no area, an argument that names no shard, a list that
+# git could not read each fail.
 probe_empty_inputs() {
     local empty="$backup/empty-tests/" repo="$backup/empty-repo"
     mkdir -p "$empty" "$repo"
@@ -1075,6 +1125,33 @@ probe_empty_inputs() {
     expect empty-node-tests 'no test file in' \
         bash -c 'source tools/gate.sh; node_tests "$1"' _ "$empty"
     expect empty-lean-style 'no Lean file selected' bash "$repo/tools/lean-style.sh"
+    printf 'import { test } from "node:test";\nvoid test.skip("planted", () => { throw Error("planted"); });\n' \
+        >"$empty/skip.test.mjs"
+    # shellcheck disable=SC2016 # the inner script's own expansions
+    local nodes=(bash -c 'source tools/gate.sh; node_tests "$1"' _ "$empty")
+    expect empty-node-skip 'a test was skipped' "${nodes[@]}"
+    printf 'export {};\n' >"$empty/skip.test.mjs"
+    expect empty-node-file 'a file ran no test' "${nodes[@]}"
+    keep tests/e2e/planted.spec.js
+    printf 'import { test } from "@playwright/test";\ntest.skip("planted", () => {});\n' >tests/e2e/planted.spec.js
+    expect empty-e2e-skip '1 skipped: every test runs' playwright test tests/e2e/planted.spec.js
+    expect empty-lean-focus 'FVTRACE_TEST_AREAS: this suite has no area typo' \
+        env FVTRACE_TEST_AREAS=typo .lake/build/bin/fvtrace-tests
+    # shellcheck disable=SC2016 # the inner script's own expansions
+    allow gate-inherited-focus env FVTRACE_TEST_AREAS=args NODE_OPTIONS=--test-name-pattern=none \
+        bash -c 'source tools/gate.sh; [[ -z "${FVTRACE_TEST_AREAS+set}${NODE_OPTIONS+set}" ]]'
+    expect gate-shard-lines 'usage: tools/gate.sh' env GATE_LEDGER= bash tools/gate.sh --shard $'checks\nlean'
+    printf '#!/bin/sh\necho planted git failure >&2\nexit 2\n' >"$backup/git" && chmod +x "$backup/git"
+    expect empty-filler 'filler: git grep failed' with_path "$backup" filler
+    expect empty-leftovers 'git cannot list the untracked files' with_path "$backup" leftovers ''
+    rm "$backup/git"
+    keep planted-é.sh
+    # shellcheck disable=SC2016 # the planted script's text
+    printf '#!/bin/sh\necho $1\n' >planted-é.sh
+    expect shell-name 'planted-.*SC2086|SC2086' shell
+    keep .node-version
+    printf '9.9.9\n' >.node-version
+    expect node-pin 'node: .* is Node v[0-9.]+, \.node-version pins 9\.9\.9' node_pinned
 }
 
 # lean.md layout: a Spec file importing Proofs or holding a theorem + a shipped module importing

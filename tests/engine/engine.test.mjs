@@ -30,7 +30,7 @@ function same(got, want, where) {
   assert.fail(`${where}: answers differ at ${at}: wasm ${near(got)} vs native ${near(want)}`);
 }
 
-void test("the exported page's engine answers every request as the native engine does", async () => {
+void test(`the exported page's engine answers every request as the native engine does (seed ${seed})`, async () => {
   const html = exportedPage();
   const base64 = engineOfPage(html);
   const all = [pageCase(html), ...cases(seed)];

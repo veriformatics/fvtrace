@@ -76,22 +76,34 @@ folder's cleanup) enters a link to a folder on Windows. -/
 def unlink (link : System.FilePath) : IO Unit :=
   try IO.FS.removeFile link catch _ => IO.FS.removeDir link
 
+/-- `FVTRACE_TEST_AREAS=a,b` = the areas to run alone (a mutation run's focused suite); unset = all.
+The gate scripts unset it. -/
+def focus : IO (Option (List String)) :=
+  return (← IO.getEnv "FVTRACE_TEST_AREAS").map (·.splitOn ",")
+
 /-- Runs one suite area + records its wall-clock (the gate prints a suite's slowest parts). An
 exception fails the area as one more check and the next areas still run, so one run (a CI job on
-another platform) reports every failure. -/
+another platform) reports every failure; an area that checks nothing fails too. Areas do not nest:
+a focus on either name would leave out the other. -/
 def area (name : String) (suite : TestM Unit) : TestM Unit := do
-  -- `FVTRACE_TEST_AREAS=a,b` runs those areas alone (a mutation run's focused suite); unset = all.
-  if let some only ← IO.getEnv "FVTRACE_TEST_AREAS" then
-    unless (only.splitOn ",").contains name do return
+  if let some only ← focus then
+    unless only.contains name do return
+  let ref ← read
+  let before := (← ref.get).outcomes.size
   let t0 ← IO.monoMsNow
   try suite catch e => check s!"{name}: the area runs to its end" false (toString e)
   let ms := (← IO.monoMsNow) - t0
-  (← read).modify fun r => { r with times := r.times.push (name, ms) }
+  if (← ref.get).outcomes.size == before then check s!"{name}: the area checks something" false
+  ref.modify fun r => { r with times := r.times.push (name, ms) }
 
-/-- Runs `suite` from an empty record. -/
+/-- Runs `suite` from an empty record. A focus must name areas of this suite, else a misspelled one
+would pass over nothing. -/
 def exec (suite : TestM Unit) : IO Run := do
   let ref ← IO.mkRef {}
   suite ref
+  for name in (← focus).getD [] do
+    unless (← ref.get).times.any (·.1 == name) do
+      check s!"FVTRACE_TEST_AREAS: this suite has no area {name}" false |>.run ref
   ref.get
 
 /-- Prints each failure + a summary with the three slowest areas; rc 0 iff every check passed. -/
