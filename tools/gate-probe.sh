@@ -420,10 +420,11 @@ probe_install_dir() {
 # the asset.
 probe_fetch_retry() {
     local dir="$backup/fetch" plat pid port="" i
-    mkdir -p "$dir/srv" "$dir/pkg"
+    local srv="$dir/srv/releases/download/v1.0.0"
+    mkdir -p "$srv" "$dir/pkg"
     printf '#!/bin/sh\necho planted\n' >"$dir/pkg/planted"
     chmod +x "$dir/pkg/planted"
-    tar -czf "$dir/srv/planted-1.0.0.tar.gz" -C "$dir/pkg" planted
+    tar -czf "$srv/planted-1.0.0.tar.gz" -C "$dir/pkg" planted
     python3 -I -c '
 import http.server, sys
 seen = []
@@ -456,8 +457,8 @@ srv.serve_forever()' "$dir/srv" "$dir/port" "$dir/requests" &
     keep .tools/cache/planted-1.0.0.tar.gz
     keep .tools/cache/planted-1.0.0.tar.gz.part
     for plat in linux-x86_64 linux-aarch64 darwin-x86_64 darwin-aarch64; do
-        printf 'planted 1.0.0 %s %s http://127.0.0.1:%s/planted-1.0.0.tar.gz\n' "$plat" \
-            "$(sha256sum "$dir/srv/planted-1.0.0.tar.gz" | cut -d' ' -f1)" "$port" >>tools/tools.lock
+        printf 'planted 1.0.0 %s %s http://127.0.0.1:%s/releases/download/v1.0.0/planted-1.0.0.tar.gz\n' "$plat" \
+            "$(sha256sum "$srv/planted-1.0.0.tar.gz" | cut -d' ' -f1)" "$port" >>tools/tools.lock
     done
     # shellcheck disable=SC2016 # the inner script's own expansions
     allow fetch-retry timeout 60 bash -c 'bash tools/fetch-tools.sh planted &&
@@ -483,7 +484,7 @@ probe_fetch_zip() {
     keep .tools/cache/planted-1.0.0.zip
     cp "$dir/planted-1.0.0.zip" .tools/cache/
     for plat in linux-x86_64 linux-aarch64 darwin-x86_64 darwin-aarch64; do
-        printf 'planted 1.0.0 %s %s https://planted.invalid/planted-1.0.0.zip\n' "$plat" \
+        printf 'planted 1.0.0 %s %s https://planted.invalid/releases/download/v1.0.0/planted-1.0.0.zip\n' "$plat" \
             "$(sha256sum "$dir/planted-1.0.0.zip" | cut -d' ' -f1)" >>tools/tools.lock
     done
     # shellcheck disable=SC2016 # the inner script's own expansions
@@ -748,6 +749,32 @@ probe_renovate() {
     jq '.minimumReleaseAge = "0 days"' renovate.json >"$cfg"
     expect renovate-age 'minimumReleaseAge "0 days" is under 7 days' \
         env FVTRACE_RENOVATE_JSON="$cfg" node --test tests/renovate/
+    jq '.packageRules[0].minimumReleaseAge = "1 day"' renovate.json >"$cfg"
+    expect renovate-rule-age 'minimumReleaseAge "1 day" is under 7 days' \
+        env FVTRACE_RENOVATE_JSON="$cfg" node --test tests/renovate/
+    jq '.customManagers[0].matchStrings[0] = "leanprover/lean4:v(?<currentValue>[0-9]+)"' renovate.json >"$cfg"
+    expect renovate-version 'every pin of each file, whole' \
+        env FVTRACE_RENOVATE_JSON="$cfg" node --test tests/renovate/
+    # A lookup whose log lacks the record it prints (stand-ins for npm + pnpm).
+    local stubs="$backup/renovate"
+    mkdir -p "$stubs"
+    printf '#!/bin/sh\necho %q\n' '{"1.0.0": "2020-01-01T00:00:00Z"}' >"$stubs/npm"
+    printf '#!/bin/sh\necho %q\necho plain line\n' '{"msg": "planted"}' >"$stubs/pnpm"
+    chmod +x "$stubs/npm" "$stubs/pnpm"
+    expect renovate-lookup-empty 'Renovate logged no "packageFiles with updates" record' \
+        env PATH="$stubs:$PATH" bash tools/renovate.sh lookup regex
+    printf '#!/bin/sh\necho %q\necho plain line\n' '{"msg": "packageFiles with updates"}' >"$stubs/pnpm"
+    allow renovate-lookup env PATH="$stubs:$PATH" bash tools/renovate.sh lookup regex
+}
+
+# package.json's Node range against the locked packages' own (js-test, tests/deps/).
+probe_engines() {
+    keep package.json
+    sed -i 's/"node": ".*"/"node": ">=24"/' package.json
+    expect engines-wide 'admits versions that .* refuses' node --test tests/deps/
+    keep .node-version
+    printf '25.1.0\n' >.node-version
+    expect engines-pin '25\.1\.0 is outside "' node --test tests/deps/
 }
 
 # The GUI's verdict words held equal to the engine's (Tests/Assets) + the skill's example trace held
@@ -1031,7 +1058,7 @@ STUB
 # past the glibc floor. The macOS + Windows floors fire on their own platforms alone (CI plants).
 probe_release() {
     local dist="$backup/dist" version a
-    version="$(sed -n 's/^def version : String := "\(.*\)"$/\1/p' Fvtrace/Version.lean)"
+    version="$(fvtrace_version)"
     a="fvtrace-$version-linux-x86_64"
     allow release-package env DIST="$dist" bash tools/release.sh package linux-x86_64
     keep "$dist/$a.tar.gz.sha256"
@@ -1047,9 +1074,25 @@ probe_release() {
     repack
     expect release-version "fvtrace --version printed \"fvtrace $version\", not \"fvtrace 9.9.9\"" \
         bash tools/release.sh check "$dist" linux-x86_64 9.9.9
-    rm "$tree/fvtrace-9.9.9-linux-x86_64/licenses/musl.txt" && repack
+    local texts="$tree/fvtrace-9.9.9-linux-x86_64/licenses"
+    cp "$texts/hacl-star-mit.txt" "$backup/mit" && cp "$texts/hacl-star.txt" "$texts/hacl-star-mit.txt" && repack
+    expect release-license-text 'licenses/hacl-star-mit.txt does not hold "HACL\* Contributors"' \
+        bash tools/release.sh check "$dist" linux-x86_64 9.9.9
+    cp "$backup/mit" "$texts/hacl-star-mit.txt" && rm "$texts/musl.txt" && mkdir "$texts/musl.txt" && repack
+    expect release-license-folder 'fvtrace-9.9.9-linux-x86_64.tar.gz lacks licenses/musl.txt' \
+        bash tools/release.sh check "$dist" linux-x86_64 9.9.9
+    rmdir "$texts/musl.txt" && repack
     expect release-license 'fvtrace-9.9.9-linux-x86_64.tar.gz lacks licenses/musl.txt' \
         bash tools/release.sh check "$dist" linux-x86_64 9.9.9
+    # This host's program under another CPU's name, then an inspector that cannot list its libraries.
+    expect release-machine 'fvtrace is a program for "elf64-x86-64", not elf64-littleaarch64' \
+        env DIST="$dist" bash tools/release.sh package linux-arm64
+    mkdir -p "$backup/no-objdump"
+    # shellcheck disable=SC2016 # the stub's own expansions
+    printf '#!/bin/sh\n[ "$1" = -p ] && exit 42\nexec %q "$@"\n' "$(command -v objdump)" >"$backup/no-objdump/objdump"
+    chmod +x "$backup/no-objdump/objdump"
+    expect release-libraries 'cannot read the libraries that fvtrace needs' \
+        env PATH="$backup/no-objdump:$PATH" bash tools/release.sh check "$dist" linux-x86_64 "$version"
     keep tools/release.sh
     sed -i 's/^glibc_max=.*/glibc_max=2.16/' tools/release.sh
     expect release-glibc 'needs GLIBC_2\.17, newer than the floor 2\.16' \
@@ -1065,6 +1108,46 @@ probe_locks() {
     keep tools/tools.lock
     sed -i -E 's/^actionlint [^ ]+ (linux-x86_64 )/actionlint 99.0.0 \1/' tools/tools.lock
     expect lock-tools-half-bump 'fetch-tools: actionlint lines name versions' bash tools/fetch-tools.sh
+    # Every line of the tool bumped, its URLs left; a pre-release tag on another platform's line; a line
+    # with a sixth field; a second line for a platform; a name without a pin beside one that has.
+    keep tools/tools.lock
+    sed -i -E 's/^actionlint 1\.([0-9]+)\.([0-9])[0-9]* /actionlint 1.\1.\2 /' tools/tools.lock
+    expect lock-tools-url-prefix 'actionlint linux-x86_64: .* is not in the release of version' bash tools/fetch-tools.sh
+    keep tools/tools.lock
+    sed -i -E '/^elan-init .* darwin-aarch64 /s|(download/v[0-9.]+)/|\1-rc.1/|' tools/tools.lock
+    expect lock-tools-url-tag 'elan-init darwin-aarch64: .* is not in the release of version' bash tools/fetch-tools.sh
+    keep tools/tools.lock
+    sed -i -E '/^zizmor .* darwin-x86_64 /s/$/ planted/' tools/tools.lock
+    expect lock-tools-line 'tools.lock:[0-9]+: not NAME VERSION PLATFORM SHA256 URL' bash tools/fetch-tools.sh
+    keep tools/tools.lock
+    sed -i -E 's/^(shellcheck .*) darwin-x86_64 /\1 darwin-aarch64 /' tools/tools.lock
+    expect lock-tools-twice 'shellcheck has two lines for darwin-aarch64' bash tools/fetch-tools.sh
+    expect lock-tools-missing 'no pinned tool matches [a-z0-9_-]+ planted-absent$' \
+        bash tools/fetch-tools.sh actionlint planted-absent
+}
+
+# tools/pin-tool.sh over a planted release (a `curl` that prints it): one asset per pinned platform.
+probe_pin_tool() {
+    local d="$backup/pin-tool" asset
+    mkdir -p "$d/tools" "$d/bin"
+    cp tools/{pin-tool.sh,tools.lock} "$d/tools/"
+    printf '#!/bin/sh\ncat %q\n' "$d/release.json" >"$d/bin/curl"
+    chmod +x "$d/bin/curl"
+    # One "OS ARCH" asset per argument.
+    release() {
+        for asset in "$@"; do
+            jq -n --arg n "actionlint_8.0.0_${asset/ /_}.tar.gz" --arg d "sha256:$(printf 'a%.0s' {1..64})" \
+                '{name: $n, digest: $d, browser_download_url: "https://github.com/rhysd/actionlint/releases/download/v8.0.0/\($n)"}'
+        done | jq -s '{assets: .}' >"$d/release.json"
+    }
+    release 'linux amd64' 'linux x86_64' 'darwin amd64' 'darwin arm64'
+    expect pin-tool-platforms 'actionlint 8.0.0 has no single asset with a digest for linux-aarch64' \
+        env PATH="$d/bin:$PATH" bash "$d/tools/pin-tool.sh" actionlint 8.0.0
+    allow pin-tool-kept cmp tools/tools.lock "$d/tools/tools.lock"
+    release 'linux amd64' 'linux arm64' 'darwin amd64' 'darwin arm64' 'windows amd64'
+    # shellcheck disable=SC2016 # the inner script's own expansions
+    allow pin-tool env PATH="$d/bin:$PATH" bash -c 'bash "$1/tools/pin-tool.sh" actionlint 8.0.0 &&
+        [[ "$(grep -c "^actionlint 8.0.0 " "$1/tools/tools.lock")" -eq 4 ]]' _ "$d"
 }
 
 # The step ledger (tools/gate-ledger.sh): a red stage stays listed until a class rules it, the
@@ -1149,7 +1232,7 @@ probe_fast_engine() {
 probe_fast_tools() {
     local d="$backup/fast-tools" name run
     mkdir -p "$d/tools" "$d/host"
-    cp tools/{gate.sh,lean-env.sh,fast-gate.sh,tools.lock} "$d/tools/"
+    cp tools/{gate.sh,lean-env.sh,lib.sh,fast-gate.sh,tools.lock} "$d/tools/"
     : >"$d/tools/fetch-tools.sh"
     while read -r name; do
         printf '#!/bin/sh\necho %s >>%q\n' "$name" "$d/ran" >"$d/host/$name"
@@ -1251,11 +1334,22 @@ probe_load() {
 }
 probe_release_tmpdir() {
     local dist="$backup/dist" tmp="$backup/tmp'quoted" version
-    version="$(sed -n 's/^def version : String := "\(.*\)"$/\1/p' Fvtrace/Version.lean)"
+    version="$(fvtrace_version)"
     mkdir -p "$tmp"
     allow release-tmpdir-package env DIST="$dist" bash tools/release.sh package linux-x86_64
     allow release-tmpdir-quoted env TMPDIR="$tmp" bash tools/release.sh check "$dist" linux-x86_64 "$version"
     allow release-tmpdir-clean test -z "$(ls -A "$tmp")"
+    keep .planted-tmp
+    mkdir .planted-tmp
+    allow release-tmpdir-relative env TMPDIR=./.planted-tmp \
+        bash tools/release.sh check "$dist" linux-x86_64 "$version"
+    # A digest names the file alone: written under a folder with a backslash, right in any other.
+    local slash="$backup/a\\b"
+    mkdir -p "$slash" && cp "$dist"/*.tar.gz "$slash/"
+    # shellcheck disable=SC2016 # the inner script's own expansions
+    allow release-digest-folder bash -c 'source tools/lib.sh
+        [[ "$(sha256 "$1/$3")" == "$(sha256 "$2/$3")" ]]' _ "$dist" "$slash" \
+        "fvtrace-$version-linux-x86_64.tar.gz"
 }
 
 # Gate `fuzz` (fvtrace-fuzz replay over tests/fuzz): a planted parser bug + its crash input fail it
@@ -1295,7 +1389,7 @@ probe_dispatch() {
 
 probes=("$@")
 [[ ${#probes[@]} -gt 0 ]] ||
-    probes=(lean_style fanout meta trust trust_implemented_by capability trust_replays replay_policy trust_cache audit vendor cli lean_pure palette assets engine examples wasm scale compare release locks dispatch mutate install release_tmpdir c_headers c_abi load ledger fast_engine fast_tools together empty_inputs layout renovate provision install_dir fetch_retry fetch_zip lean_version skill_frontmatter leftovers filler ci_gate meta_lint fuzz)
+    probes=(lean_style fanout meta trust trust_implemented_by capability trust_replays replay_policy trust_cache audit vendor cli lean_pure palette assets engine examples wasm scale compare release locks pin_tool dispatch mutate install release_tmpdir c_headers c_abi load ledger fast_engine fast_tools together empty_inputs layout renovate engines provision install_dir fetch_retry fetch_zip lean_version skill_frontmatter leftovers filler ci_gate meta_lint fuzz)
 ended=0
 for p in "${probes[@]}"; do
     if ! declare -F "probe_$p" >/dev/null; then

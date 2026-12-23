@@ -14,8 +14,8 @@ version="${2:?usage: pin-wasm.sh emsdk|lean VERSION}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
-# shellcheck source=tools/sha256.sh
-source "$root/tools/sha256.sh"
+# shellcheck source=tools/lib.sh
+source "$root/tools/lib.sh"
 
 # Commit of a tag (peeled when annotated).
 commit_of() {
@@ -59,7 +59,7 @@ emsdk)
     while read -r platform path; do
         url="$base/$path"
         curl -fsSL --retry 3 -o "$work/archive" "$url"
-        digest="$("${sha256_cmd[@]}" "$work/archive" | cut -d' ' -f1)"
+        digest="$(sha256 "$work/archive")"
         lines+="emsdk $version $platform $digest $url"$'\n'
     done <<EOF
 darwin-aarch64 mac/$rev/wasm-binaries-arm64.tar.xz

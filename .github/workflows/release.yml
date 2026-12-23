@@ -157,6 +157,7 @@ jobs:
           if [[ -n "$TAG" ]]; then
             version="${TAG#v}"
           else
-            version="$(sed -n 's/^def version : String := "\(.*\)"$/\1/p' Fvtrace/Version.lean)"
+            source tools/lib.sh
+            version="$(fvtrace_version)"
           fi
           bash tools/release.sh check dist "$TARGET" "$version"

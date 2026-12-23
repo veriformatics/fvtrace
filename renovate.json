@@ -10,7 +10,7 @@
       "groupName": "dev toolchain (npm)"
     },
     {
-      "description": "package.json engines = the dev requirement (a floor); .node-version pins CI's exact Node",
+      "description": "package.json engines = the range that every locked dev package runs on (tests/deps); .node-version pins CI's exact Node",
       "matchDepTypes": ["engines"],
       "enabled": false
     },

@@ -1,8 +1,7 @@
 // Renovate's regex managers compile each matchString with the `g` flag alone (no `m`): `^` anchors
 // at the file start only. Each custom manager must extract the dependencies of the file it names.
-// The hosted app compiles every regex with RE2, the tests here with JS RegExp: `re2Rejects` = a
-// deny-list of what JS accepts + RE2 refuses: the "NOT SUPPORTED" rows of
-// github.com/google/re2/wiki/Syntax + its repetition limit (above 1000, nested counts multiplied).
+// The hosted app compiles every regex with RE2, the tests here with JS RegExp: `beyondRe2` reads each
+// by the grammar that both share (github.com/google/re2/wiki/Syntax) + refuses the rest by name.
 // The full compile = `tools/renovate.sh check` (RE2 itself), run on each renovate.json edit.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -34,27 +33,48 @@ const managers = (
     : { managerFilePatterns: [], matchStrings: [] },
 );
 
-/** @type {Record<string, string[]>} file → dependency names its managers must find */
-const expected = {
-  "lean-toolchain": [""],
-  "tools/tools.lock": ["actionlint", "betterleaks", "elan-init", "shellcheck", "zizmor"],
-  "tools/wasm.lock": ["emsdk", "lean-runtime"],
+/** What each file pins, read by its own column format: [depName, currentValue, packageName] as the
+ * manager's named groups must give them ("" = a group its regex does not have).
+ * @type {Record<string, (lines: string[]) => string[][]>} */
+const pins = {
+  "lean-toolchain": ([line = ""]) => [["", line.slice(line.indexOf(":v") + 2), ""]],
+  "tools/tools.lock": (lines) =>
+    lines
+      .map((l) => l.split(" "))
+      .filter(([, , platform]) => platform === "linux-x86_64")
+      .map(([name = "", version = "", , , url = ""]) => [
+        name,
+        version,
+        new URL(url).pathname.split("/").slice(1, 3).join("/"),
+      ]),
+  "tools/wasm.lock": (lines) =>
+    lines
+      .map((l) => l.split(" "))
+      .filter(
+        ([name, , platform]) =>
+          name === "lean-runtime" || (name === "emsdk" && platform === "linux-x86_64"),
+      )
+      .map(([name = "", version = ""]) => [name, version, ""]),
 };
 
-void test("the regex custom managers extract the dependencies of each file", () => {
-  for (const [file, deps] of Object.entries(expected)) {
+const words = (/** @type {string[][]} */ rows) => rows.map((r) => r.join(" ")).toSorted();
+
+void test("the regex custom managers extract every pin of each file, whole", () => {
+  for (const [file, read] of Object.entries(pins)) {
     const mine = managers.filter((m) =>
       m.managerFilePatterns.some((p) => new RegExp(p.slice(1, -1)).test(file)),
     );
-    assert.ok(mine.length > 0, `no custom manager for ${file}`);
     const text = readFileSync(new URL(file, root), "utf8");
     const found = mine.flatMap((manager) =>
       manager.matchStrings.flatMap((s) =>
-        [...text.matchAll(new RegExp(s, "g"))].map((m) => m.groups?.["depName"] ?? ""),
+        [...text.matchAll(new RegExp(s, "g"))].map((m) =>
+          ["depName", "currentValue", "packageName"].map((g) => m.groups?.[g] ?? ""),
+        ),
       ),
     );
-    for (const d of deps)
-      assert.ok(found.includes(d), `${file}: no match for "${d}" (got ${JSON.stringify(found)})`);
+    const wanted = read(text.split("\n").filter((l) => l && !l.startsWith("#")));
+    assert.ok(wanted.length > 0, `${file} pins nothing`);
+    assert.deepEqual(words(found), words(wanted), file);
   }
 });
 
@@ -74,70 +94,83 @@ const regexes = entries(raw).flatMap(([key, s]) => {
   return key === "matchStrings" || key === "extractVersionTemplate" ? [s] : [];
 });
 
-/** @param {string} re @returns {string | undefined} the first construct RE2 refuses */
-function re2Rejects(re) {
-  let inClass = false;
-  /** @type {number[]} */
-  const open = [];
-  /** close index → open index of each group @type {Map<number, number>} */
-  const groupOf = new Map();
-  /** counted repetitions: the span they repeat + their largest count
-   * @type {{ from: number, to: number, count: number, text: string }[]} */
-  const counted = [];
-  for (let i = 0; i < re.length; i++) {
-    const c = re[i];
-    if (c === "\\") {
-      const n = re[i + 1] ?? "";
-      i++;
-      if (/[0-9A-Za-z]/.test(n) && !/[dDsSwWfnrtxpP]/.test(n) && !(!inClass && /[bBAz]/.test(n)))
-        return `\\${n}`;
-    } else if (inClass) inClass = c !== "]";
-    else if (c === "[") {
-      inClass = true;
-      if (re[i + 1] === "^") i++;
-      if (re[i + 1] === "]") i++;
-    } else if (c === "(") {
-      open.push(i);
-      if (re[i + 1] === "?" || re[i + 1] === "*") {
-        const head = re.slice(i, i + 4);
-        if (!/^\(\?(:|<[A-Za-z_]|P<|[imsU-]+[:)])/.test(head)) return head;
-        i++;
+/** The first construct outside the grammar that JS and RE2 read alike, or undefined: literals, `.`,
+ * `^`, `$`, classes, groups, alternation, greedy + lazy quantifiers up to 1000 (nested counts
+ * multiplied, a count of 0 as 1: RE2's repetition limit).
+ * @param {string} re @returns {string | undefined} */
+function beyondRe2(re) {
+  let i = 0;
+  /** @type {string | undefined} */
+  let bad;
+  const refuse = (/** @type {number} */ from, /** @type {number} */ to) => {
+    bad ??= re.slice(from, to);
+    i = re.length;
+  };
+  /** Reads an escape at i. @param {boolean} inClass */
+  const escape = (inClass) => {
+    const m = /^\\(?:x[0-9A-Fa-f]{2}|[dDsSwWfnrtv]|[^0-9A-Za-z\u0080-\uffff])/.exec(re.slice(i));
+    if (m) i += m[0].length;
+    else if (!inClass && /^\\[bB]/.test(re.slice(i))) i += 2;
+    else refuse(i, i + 2);
+  };
+  const charClass = () => {
+    const from = i;
+    i += re[i + 1] === "^" ? 2 : 1;
+    // JS reads `[]` as an empty class, RE2 as one that holds `]`; `[:` opens a class name in RE2.
+    if (re[i] === "]") return refuse(from, i + 1);
+    while (i < re.length && re[i] !== "]") {
+      if (re.startsWith("[:", i)) refuse(i, i + 2);
+      else if (re[i] === "\\") escape(true);
+      else i++;
+    }
+    i++;
+  };
+  /** @returns {number} the largest product of nested counts */
+  const alternatives = () => {
+    let largest = 1;
+    while (i < re.length && re[i] !== ")") {
+      const from = i;
+      let inner = 1;
+      const c = re[i] ?? "";
+      if (c === "\\") escape(false);
+      else if (c === "[") charClass();
+      else if (c === "(") {
+        const head = /^\((?:\?(?::|<[A-Za-z_]\w*>|[ims]+:))?(?!\?)/.exec(re.slice(i));
+        if (!head) refuse(i, i + 4);
+        else {
+          i += head[0].length;
+          inner = alternatives();
+          i++;
+        }
+      } else if (/[*+?]/.test(c)) refuse(i, i + 1);
+      else i++;
+      const q = /^(?:[*+?]|\{(\d+)(?:,(\d*))?\})\??/.exec(re.slice(i));
+      if (q) {
+        const count = Math.max(1, Number(q[1] ?? 1), Number(q[2] || 1));
+        inner *= count;
+        i += q[0].length;
+        if (inner > 1000) refuse(from, i);
+        else if (/^(?:[*+?]|\{\d+(?:,\d*)?\})/.test(re.slice(i))) refuse(i - q[0].length, i + 1);
       }
-    } else if (c === ")") {
-      const o = open.pop();
-      if (o !== undefined) groupOf.set(i, o);
-    } else if (c === "{") {
-      const m = /^\{(\d+)(?:,(\d*))?\}/.exec(re.slice(i));
-      if (m?.[1] !== undefined) {
-        const low = Number(m[1]);
-        const high = m[2] ? Number(m[2]) : low;
-        const from = re[i - 1] === ")" ? (groupOf.get(i - 1) ?? i - 1) : i - 1;
-        counted.push({ from, to: i, count: Math.max(low, high), text: m[0] });
-        i += m[0].length - 1;
-        if (re[i + 1] === "+") return `${m[0]}+`;
-      }
-    } else if ("*+?".includes(c ?? "") && re[i + 1] === "+") return `${c}+`;
-  }
-  // RE2's limit: a counted repetition above 1000, the counts of enclosing repetitions multiplied.
-  for (const q of counted) {
-    const total = counted
-      .filter((r) => r.from <= q.from && q.to <= r.to)
-      .reduce((product, r) => product * r.count, 1);
-    if (total > 1000) return `${q.text} (repetition ${total} > 1000)`;
-  }
-  return undefined;
+      largest = Math.max(largest, inner);
+    }
+    return largest;
+  };
+  alternatives();
+  return bad;
 }
 
 void test("every regex compiles under RE2's syntax", () => {
   assert.ok(regexes.length >= 6, `found ${regexes.length} regexes in renovate.json`);
   for (const re of regexes) {
-    const bad = re2Rejects(re);
+    const bad = beyondRe2(re);
     assert.equal(bad, undefined, `RE2 refuses ${JSON.stringify(bad)} in ${JSON.stringify(re)}`);
     assert.doesNotThrow(() => new RegExp(re), re);
   }
 });
 
-void test("re2Rejects names lookaround, backreferences, possessives, escapes + repetitions RE2 lacks", () => {
+void test("beyondRe2 names lookaround, backreferences, possessives, escapes, classes + repetitions RE2 lacks", () => {
+  // Each refused by RE2 itself (google-re2 1.1), or read as another set (`[]`, `[^]`).
   for (const re of [
     "(?<!x)y",
     "(?=x)",
@@ -147,37 +180,43 @@ void test("re2Rejects names lookaround, backreferences, possessives, escapes + r
     "(x)\\1",
     "(?<n>x)\\k<n>",
     "x*+",
-    "\\v",
+    "x**",
+    "\\x",
     "\\cK",
+    "\\u0041",
     "[\\b]",
-    // RE2 1.27 (node-re2): "invalid repetition size" for each of these.
+    "[]x]",
+    "[^](?=x)",
     "x{1001}",
     "x{2,1001}",
     "x{1001,}",
     "(a{100}){11}",
     "(a{1000}){2}",
+    "(a{1001}){0}",
   ])
-    assert.notEqual(re2Rejects(re), undefined, re);
+    assert.notEqual(beyondRe2(re), undefined, re);
   for (const re of [
     "(?<v>\\S+)",
     "(?:^|\\n)x",
     "[^/]+\\.",
     "\\bx\\b",
-    "(?i)x",
+    "\\v\\x41",
+    "(?i:x)",
     "a+?b{2}",
     "x{1000}",
     "(a{100}){10}",
     "a{b}",
+    "x|(y|z)*",
   ])
-    assert.equal(re2Rejects(re), undefined, re);
+    assert.equal(beyondRe2(re), undefined, re);
 });
 
-void test("minimumReleaseAge holds the 7-day floor (deps.md)", () => {
-  const age =
-    typeof raw === "object" && raw !== null && "minimumReleaseAge" in raw
-      ? raw.minimumReleaseAge
-      : undefined;
-  const m = typeof age === "string" ? /^(\d+) (day|week)s?$/.exec(age) : null;
-  const days = m ? Number(m[1]) * (m[2] === "week" ? 7 : 1) : 0;
-  assert.ok(days >= 7, `minimumReleaseAge ${JSON.stringify(age)} is under 7 days`);
+void test("minimumReleaseAge holds the 7-day floor everywhere it is set (deps.md)", () => {
+  const top = typeof raw === "object" && raw !== null && "minimumReleaseAge" in raw;
+  assert.ok(top, "renovate.json sets no minimumReleaseAge");
+  for (const [, age] of entries(raw).filter(([key]) => key === "minimumReleaseAge")) {
+    const m = /^(\d+) (day|week)s?$/.exec(age);
+    const days = m ? Number(m[1]) * (m[2] === "week" ? 7 : 1) : 0;
+    assert.ok(days >= 7, `minimumReleaseAge ${JSON.stringify(age)} is under 7 days`);
+  }
 });

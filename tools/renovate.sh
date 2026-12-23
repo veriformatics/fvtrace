@@ -60,7 +60,8 @@ lookup)
     # pnpm prints plain lines before Renovate's JSON log.
     LOG_LEVEL=debug LOG_FORMAT=json pnpm dlx --allow-build=re2 --package node@24 --package "renovate@$v" \
         renovate --platform=local --dry-run=lookup --enabled-managers="$2" |
-        jq -R 'fromjson? | select(.msg == "packageFiles with updates")'
+        jq -nR '[inputs | fromjson? | select(.msg == "packageFiles with updates")]
+            | if . == [] then error("renovate.sh: Renovate logged no \"packageFiles with updates\" record") else .[] end'
     ;;
 *) usage ;;
 esac

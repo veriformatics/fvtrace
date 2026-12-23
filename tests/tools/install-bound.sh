@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # tools/install-lean.sh `bounded` (ops.md: each attempt ≤ 180 s): TERM at the bound − 1 s, KILL at
-# the bound, so a TERM-resistant download ends within it; quick commands keep their own rc.
+# the bound, to the attempt's children too, so a TERM-resistant download ends within it; quick
+# commands keep their own rc.
 set -uo pipefail
 # shellcheck source=/dev/null
 source <(sed -n '/^bounded() {/,/^}/p' tools/install-lean.sh)
@@ -21,6 +22,17 @@ elapsed=$(awk -v a="$start" -v b="$EPOCHREALTIME" 'BEGIN { printf "%.2f", b - a 
 printf 'TERM-honouring attempt: elapsed=%ss; rc=%s\n' "$elapsed" "$rc"
 awk -v e="$elapsed" -v l="$attempt_secs" 'BEGIN { exit !(e <= l - 0.5) }' && [[ $rc -eq 124 ]] || {
     printf 'FAIL: TERM did not come one second before the bound, or its exit read as success\n' >&2
+    exit 1
+}
+# A script's own child (tools/fetch-tools.sh's curl) that ignores TERM + would write past the bound.
+late="$(mktemp -d)"
+trap 'rm -rf -- "$late"' EXIT
+# shellcheck disable=SC2016 # the inner scripts' own expansions
+bounded bash -c 'bash -c '"'"'trap "" TERM; echo started >"$1/started"; sleep 3; echo late >"$1/late"'"'"' _ "$1"; true' _ "$late"
+rc=$?
+sleep 2
+[[ $rc -eq 124 && -s "$late/started" && ! -e "$late/late" ]] || {
+    printf 'FAIL: a child of the attempt outlived its bound (rc %s)\n' "$rc" >&2
     exit 1
 }
 # Quick controls: a budget whose TERM point (2 s) no millisecond command reaches.

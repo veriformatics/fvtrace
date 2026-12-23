@@ -11,6 +11,8 @@ cd -- "$root" || exit 1
 export PATH="$root/.tools/bin:$root/node_modules/.bin:$PATH"
 # shellcheck source=tools/lean-env.sh
 source "$root/tools/lean-env.sh"
+# shellcheck source=tools/lib.sh
+source "$root/tools/lib.sh"
 # Switches that narrow a suite or point it at a planted file (a mutation run's focus, a probe): an
 # inherited one would let a stage pass over tests it never ran.
 unset FVTRACE_TEST_AREAS FVTRACE_ENGINE_SEED FVTRACE_PALETTE_CSS FVTRACE_RENOVATE_JSON \
@@ -368,7 +370,7 @@ vendor() { bash tools/vendor-hacl.sh --verify; }
 # the GUI palette meets contrast + color-vision floors (tests/palette/); Renovate's regex managers
 # extract the dependencies of their files (tests/renovate/); release.yml's archive guard refuses a
 # set of files other than the release's (tests/release/).
-js_test() { node_tests tests/schema/ tests/palette/ tests/renovate/ tests/release/ tests/skill/; }
+js_test() { node_tests tests/schema/ tests/palette/ tests/deps/ tests/renovate/ tests/release/ tests/skill/; }
 
 e2e() { playwright test; }
 
@@ -478,7 +480,7 @@ shell() {
 # tools/release.sh checks (release.md: moved together).
 meta() {
     local lean lake glibc macos v rc=0
-    lean="$(sed -n 's/^def version : String := "\(.*\)"$/\1/p' Fvtrace/Version.lean)"
+    lean="$(fvtrace_version)"
     lake="$(sed -n 's/^  version := v!"\(.*\)"$/\1/p' lakefile.lean)"
     if [[ -z "$lean" || "$lean" != "$lake" ]]; then
         printf 'meta: Fvtrace/Version.lean version "%s" != lakefile.lean version "%s"\n' "$lean" "$lake" >&2

@@ -4,7 +4,7 @@
 #     texts → $DIST/fvtrace-VERSION-TARGET.tar.gz (windows-*: .zip) + a sha256sum-format .sha256
 #     beside it, then `check` on it.
 #   check DIR TARGET VERSION: what a downloaded archive must pass on its own platform: its digest,
-#     its files, no library beyond the platform's own (Linux: glibc ≤ $glibc_max; macOS: system
+#     its files, a binary for TARGET's CPU, no library beyond the platform's own (Linux: glibc ≤ $glibc_max; macOS: system
 #     dylibs, minimum macOS ≤ $macos_min; Windows: DLLs that ship with Windows), `fvtrace --version`
 #     = VERSION, `fvtrace check --strict` on the synthetic study.
 # VERSION = Fvtrace/Version.lean's; DIST defaults to dist/. Floors = the measured release builds.
@@ -15,15 +15,24 @@ cd -- "$root"
 
 glibc_max=2.17
 macos_min=15.0
-licenses=(lean lean-toolchain libuv hacl-star mimalloc emscripten musl)
+# Each file under licenses/ + words that only its own text holds.
+license_texts='lean|Apache License
+lean-toolchain|The GNU MP library is distributed under the GNU LGPL license v3
+gpl-3.0|GNU GENERAL PUBLIC LICENSE
+libuv|libuv
+hacl-star|Apache License
+hacl-star-mit|HACL* Contributors
+mimalloc|Microsoft Corporation
+emscripten|Emscripten
+musl|musl'
 
 die() {
     printf 'release: %s\n' "$*" >&2
     exit 1
 }
 
-# shellcheck source=tools/sha256.sh
-source "$root/tools/sha256.sh"
+# shellcheck source=tools/lib.sh
+source "$root/tools/lib.sh"
 
 # `a` ≤ `b` for dotted versions.
 version_le() { [[ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | head -1)" == "$1" ]]; }
@@ -34,14 +43,7 @@ archive_of() { if [[ "$1" == windows-* ]]; then printf 'fvtrace-%s-%s.zip' "$2" 
 # pinned emsdk line (FvtraceWasm.Build.emsdk); a warm cache keeps earlier pins' trees beside it.
 pinned_emscripten() {
     local plat dir
-    case "$(uname -s)-$(uname -m)" in
-    Linux-x86_64) plat=linux-x86_64 ;;
-    Linux-aarch64 | Linux-arm64) plat=linux-aarch64 ;;
-    Darwin-arm64) plat=darwin-aarch64 ;;
-    Darwin-x86_64) plat=darwin-x86_64 ;;
-    MINGW*-x86_64 | MSYS*-x86_64) plat=windows-x86_64 ;;
-    *) die "no pinned Emscripten for host $(uname -s)-$(uname -m)" ;;
-    esac
+    plat="$(host_platform)" || exit 1
     dir="$(awk -v p="$plat" '$1 == "emsdk" && $3 == p { print "emsdk-" $2 "-" p "-" substr($4, 1, 16) }' tools/wasm.lock)"
     [[ -n "$dir" ]] || die "tools/wasm.lock pins no Emscripten for $plat"
     [[ -d ".lake/build/wasm/$dir/install/emscripten" ]] || die "no .lake/build/wasm/$dir: run lake build first"
@@ -50,7 +52,7 @@ pinned_emscripten() {
 
 package() {
     local target="$1" dist="${DIST:-dist}" version name stage exe=fvtrace prefix archive em
-    version="$(sed -n 's/^def version : String := "\(.*\)"$/\1/p' Fvtrace/Version.lean)"
+    version="$(fvtrace_version)"
     [[ -n "$version" ]] || die "no version in Fvtrace/Version.lean"
     [[ "$target" == windows-* ]] && exe=fvtrace.exe
     name="fvtrace-$version-$target"
@@ -61,7 +63,12 @@ package() {
     prefix="$(lean --print-prefix)"
     cp "$prefix/LICENSE" "$stage/licenses/lean.txt"
     cp "$prefix/LICENSES" "$stage/licenses/lean-toolchain.txt"
+    # GMP's LGPL v3 adds its terms to the GPL v3 + asks for a copy of both; Lean's file holds the first.
+    cp tools/release/gpl-3.0.txt "$stage/licenses/gpl-3.0.txt"
     cp c/hacl/LICENSE "$stage/licenses/hacl-star.txt"
+    # The one HACL* file compiled in carries its own notice.
+    awk '/^ \*\/$/ { exit } { sub(/^\/\* /, ""); sub(/^ \* ?/, ""); print }' c/hacl/Hacl_Hash_SHA2.c \
+        >"$stage/licenses/hacl-star-mit.txt"
     cp tools/release/libuv.txt "$stage/licenses/libuv.txt"
     em="$(pinned_emscripten)"
     cp "$em/LICENSE" "$stage/licenses/emscripten.txt"
@@ -83,29 +90,51 @@ package() {
     check "$dist" "$target" "$version"
 }
 
+# `library_list COMMAND...` = the libraries that its output names, one per line. A binary's inspector
+# that fails or names none has read nothing, so it never counts as "no library beyond the platform's".
+library_list() {
+    local out
+    if ! out="$("$@" | tr -d '\r' | sed -n -e 's/^ *NEEDED *//p' -e 's/^[[:space:]]*DLL Name: //p' \
+        -e 's/^[[:space:]]*\(.*\) (compatibility version .*$/\1/p')" || [[ -z "$out" ]]; then
+        die "cannot read the libraries that fvtrace needs ($1)"
+    fi
+    printf '%s\n' "$out"
+}
+
+# The binary's CPU + format, as each platform's own inspector names them, = the target's.
+check_machine() {
+    local bin="$1" want="$2" got
+    shift 2
+    got="$("$@" "$bin" | tr -d '\r' | sed -n -e 's/^.*file format //p' -e '/^arm64$/p')" || got=""
+    [[ "$got" == "$want" ]] || die "fvtrace is a program for \"$got\", not $want"
+}
+
 # Linux: every needed library = glibc's own; the newest glibc symbol version ≤ the floor.
 floor_linux() {
-    local bin="$1" lib newest
+    local bin="$1" lib libs newest
+    libs="$(library_list objdump -p "$bin")"
     while read -r lib; do
         case "$lib" in
         libc.so.6 | libm.so.6 | libpthread.so.0 | libdl.so.2 | librt.so.1 | ld-linux-*.so.*) ;;
         *) die "fvtrace needs $lib, which is not part of glibc" ;;
         esac
-    done < <(objdump -p "$bin" | sed -n 's/^ *NEEDED *//p')
+    done <<<"$libs"
     newest="$(objdump -T "$bin" | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -Vu | tail -1)"
+    [[ -n "$newest" ]] || die "fvtrace names no glibc version"
     version_le "$newest" "$glibc_max" || die "fvtrace needs GLIBC_$newest, newer than the floor $glibc_max"
     printf 'release: glibc ≤ %s (floor %s)\n' "$newest" "$glibc_max"
 }
 
 # macOS: dylibs from the system alone; the minimum macOS ≤ the floor.
 floor_macos() {
-    local bin="$1" lib minos
+    local bin="$1" lib libs minos
+    libs="$(library_list otool -L "$bin")"
     while read -r lib; do
         case "$lib" in
         /usr/lib/* | /System/Library/*) ;;
         *) die "fvtrace needs $lib, which is not part of macOS" ;;
         esac
-    done < <(otool -L "$bin" | tail -n +2 | awk '{ print $1 }')
+    done <<<"$libs"
     minos="$(otool -l "$bin" | awk '/LC_BUILD_VERSION/ { b = 1 } b && $1 == "minos" { print $2; exit }')"
     [[ -n "$minos" ]] || die "fvtrace names no minimum macOS (LC_BUILD_VERSION)"
     version_le "$minos" "$macos_min" || die "fvtrace needs macOS $minos, newer than the floor $macos_min"
@@ -115,19 +144,19 @@ floor_macos() {
 # Windows: every DLL ships with Windows (an API set, or a file in System32). A runner has MinGW on
 # PATH, so a run alone would not show a missing libwinpthread or libgcc.
 floor_windows() {
-    local bin="$1" dll
+    local bin="$1" dll dlls
+    dlls="$(library_list objdump -p "$bin" | tr '[:upper:]' '[:lower:]')"
     while read -r dll; do
-        dll="$(printf '%s' "$dll" | tr -d '\r' | tr '[:upper:]' '[:lower:]')"
         case "$dll" in
         api-ms-win-* | ext-ms-*) ;;
         *) [[ -f "/c/Windows/System32/$dll" ]] || die "fvtrace needs $dll, which does not ship with Windows" ;;
         esac
-    done < <(objdump -p "$bin" | sed -n 's/^[[:space:]]*DLL Name: //p')
-    printf 'release: system DLLs alone: %s\n' "$(objdump -p "$bin" | sed -n 's/^[[:space:]]*DLL Name: //p' | tr -d '\r' | paste -sd' ' -)"
+    done <<<"$dlls"
+    printf 'release: system DLLs alone: %s\n' "$(paste -sd' ' - <<<"$dlls")"
 }
 
 check() (
-    local dir="$1" target="$2" version="$3" archive name want file tmp out home f
+    local dir="$1" target="$2" version="$3" archive name want file tmp out home f words
     local run=()
     archive="$(archive_of "$target" "$version")"
     name="${archive%.zip}"
@@ -137,7 +166,8 @@ check() (
     read -r want file <"$dir/$archive.sha256"
     [[ "$file" == "$archive" ]] || die "$archive.sha256 names $file"
     [[ "$(sha256 "$dir/$archive")" == "$want" ]] || die "$archive: sha256 differs from $archive.sha256"
-    tmp="$(mktemp -d)"
+    # Absolute: the run below starts in another folder, where a relative TMPDIR names nothing.
+    tmp="$(cd -- "$(mktemp -d)" && pwd)"
     trap 'rm -rf -- "$tmp"' EXIT
     if [[ "$archive" == *.zip ]]; then
         python -m zipfile -e "$dir/$archive" "$tmp"
@@ -145,15 +175,32 @@ check() (
         tar -xzf "$dir/$archive" -C "$tmp"
     fi
     local bin="$tmp/$name/fvtrace"
-    for f in LICENSE README.md NOTICES.md "${licenses[@]/#/licenses/}"; do
-        [[ "$f" == licenses/* ]] && f="$f.txt"
-        [[ -s "$tmp/$name/$f" ]] || die "$archive lacks $f"
+    has_text() { [[ -f "$1" && ! -L "$1" && -s "$1" ]]; }
+    for f in LICENSE README.md NOTICES.md; do
+        has_text "$tmp/$name/$f" || die "$archive lacks $f"
     done
+    while IFS='|' read -r f words; do
+        f="licenses/$f.txt"
+        has_text "$tmp/$name/$f" || die "$archive lacks $f"
+        grep -qF -- "$words" "$tmp/$name/$f" || die "$archive: $f does not hold \"$words\""
+        grep -qF -- "\`$f\`" "$tmp/$name/NOTICES.md" || die "$archive: NOTICES.md does not name $f"
+    done <<<"$license_texts"
     case "$target" in
-    linux-*) floor_linux "$bin" ;;
-    macos-*) floor_macos "$bin" ;;
-    windows-*)
+    linux-x86_64)
+        check_machine "$bin" elf64-x86-64 objdump -f
+        floor_linux "$bin"
+        ;;
+    linux-arm64)
+        check_machine "$bin" elf64-littleaarch64 objdump -f
+        floor_linux "$bin"
+        ;;
+    macos-arm64)
+        check_machine "$bin" arm64 lipo -archs
+        floor_macos "$bin"
+        ;;
+    windows-x86_64)
         bin="$bin.exe"
+        check_machine "$bin" pei-x86-64 objdump -f
         floor_windows "$bin"
         # Windows' own folders alone: a DLL found through MinGW's would hide a missing one.
         run=(env PATH="/c/Windows/System32:/c/Windows")
