@@ -111,6 +111,7 @@ probe_provision() {
     sed -i "s/^        if: matrix.shard != 'checks'$/        if: matrix.shard != 'lean'/" .github/workflows/gate.yml
     expect provision-skip 'skips Python \+ the engine cache on shard lean, which builds' fanout
     keep .github/workflows/build.yml
+    # shellcheck disable=SC2016 # the workflow's literal expression text
     sed -i 's/cache: ${{ !inputs.release \&\& /cache: ${{ /' .github/workflows/build.yml
     expect provision-release-cache 'build.yml caches the engine on a release' fanout
     keep .github/workflows/build.yml
@@ -1047,7 +1048,7 @@ probe_release_tmpdir() {
 fuzz_rebuilt() { lake build «fvtrace-fuzz» >/dev/null && fuzz; }
 probe_fuzz() {
     local corpus="$backup/fuzz" replay=(env LEAN_ABORT_ON_PANIC=1 .lake/build/bin/fvtrace-fuzz replay)
-    cp -r tests/fuzz "$corpus"
+    cp -R tests/fuzz "$corpus"
     allow fuzz-clean "${replay[@]}" "$corpus"
     mkdir "$corpus/bogus" && printf x >"$corpus/bogus/x"
     expect fuzz-unknown-target 'FAIL .*/bogus: no target is named bogus' "${replay[@]}" "$corpus"

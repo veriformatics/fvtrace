@@ -98,7 +98,7 @@ meta        checks
 
 # Read-only checks that need neither the build nor the fetched tools: they run side by side (the full
 # gate + the fast gate), each log printed whole, in this order, with its own wall-clock.
-TOGETHER='lean-style js-format js-lint js-types js-test fanout spec filler shell meta'
+TOGETHER='lean-style js-format js-lint js-types js-test fanout spec filler meta'
 together_log=""
 together_pids=()
 together_names=()
@@ -428,8 +428,8 @@ provision() {
     f="$(awk '/- name: Cache the Lake build$/ { on = 1 } on && /^ *key: / { print; exit }' "$g")"
     [[ "$f" == '          key: lake-${{ matrix.shard }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('"'lean-toolchain'"') }}-${{ github.sha }}' ]] ||
         bad+=("$g Lake cache key lacks shard + OS + arch + lean-toolchain + commit")
-    awk '/- name: Cache the Lake build$/ { on = 1; next } on && /^ *if: / { print; exit } on && /^ *- name: / { exit }' "$g" |
-        grep -qxF "        if: matrix.shard != 'checks' && github.event_name != 'schedule'" ||
+    f="$(awk '/- name: Cache the Lake build$/ { on = 1; next } on && /^ *if: / { print; exit } on && /^ *- name: / { exit }' "$g")"
+    [[ "$f" == "        if: matrix.shard != 'checks' && github.event_name != 'schedule'" ]] ||
         bad+=("$g restores the Lake build on the weekly run")
     awk '/- name: Cache the Lake build$/ { p = NR } index($0, "run: bash tools/gate.sh --shard") && !l { l = NR }
         END { exit !(p && l && p < l) }' "$g" || bad+=("$g restores the Lake build after the gate step")
@@ -474,7 +474,8 @@ filler() {
     return 1
 }
 
-# Every shell script: `*.sh` + each other file whose shebang names sh or bash (`.agent/spec-lint`).
+# Every shell script under the pinned ShellCheck (tools/tools.lock; after `tools` fetched it, so
+# outside TOGETHER): `*.sh` + each other file whose shebang names sh or bash (`.agent/spec-lint`).
 shell() {
     local files=()
     mapfile -t files < <(

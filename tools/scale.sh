@@ -299,7 +299,7 @@ for shape in "${shapes[@]}"; do
                     # GNU time puts "Command exited with non-zero status N" above its format line.
                     wall="" user="" rss=0
                     read -r wall user rss < <(tail -n 1 "$work/time") || true
-                    [[ $rc -eq 124 || -z "$wall" ]] && { wall=timeout; user=-; rss=0; }
+                    [[ $rc -eq 124 || -z "$wall" ]] && { wall="timeout"; user=-; rss=0; }
                     printf '%s %s %s %s %s %s\n' "$cmd" "$rc" "$wall" "$user" "$rss" \
                         "$(<"$work/bytes")" >>"$work/runs"
                     [[ $rc -eq 0 && $wall != timeout ]] || break

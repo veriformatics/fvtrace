@@ -92,7 +92,7 @@ jobs:
       - name: Install system tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends bubblewrap shellcheck jq
+          sudo apt-get install -y --no-install-recommends bubblewrap jq
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - name: Run the gate shard
