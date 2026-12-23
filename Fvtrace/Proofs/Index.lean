@@ -442,6 +442,8 @@ theorem eraseDups_eq_filter {α : Type} [BEq α] [LawfulBEq α] (l : List α) :
 theorem eraseDups_eq [BEq κ] [LawfulBEq κ] (keys : List κ) :
     Index.eraseDups cmp keys = keys.eraseDups := by
   rw [eraseDups_eq_filter, Index.eraseDups]
+  -- The equation lemma keeps the definition's `have ix`.
+  change List.map _ (List.filter _ _) = _
   congr 1
   apply List.filter_congr
   rintro ⟨y, i⟩ hp

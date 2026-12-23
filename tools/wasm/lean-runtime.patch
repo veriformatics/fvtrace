@@ -1,17 +1,26 @@
 diff --git a/src/runtime/io.cpp b/src/runtime/io.cpp
-index 422e31c..51d5fb5 100644
+index 7d0fcd9..8c3b252 100644
 --- a/src/runtime/io.cpp
 +++ b/src/runtime/io.cpp
-@@ -874,7 +874,7 @@ extern "C" LEAN_EXPORT obj_res lean_io_get_random_bytes (size_t nbytes) {
+@@ -59,7 +59,7 @@ Authors: Leonardo de Moura, Sebastian Ullrich
+ #endif
  
-     if (nbytes == 0) return io_result_mk_ok(lean_alloc_sarray(1, 0, 0));
+ #ifndef LEAN_WINDOWS
+-#ifndef __APPLE__
++#if !defined(__APPLE__) && !defined(LEAN_EMSCRIPTEN)
+ #include <sys/syscall.h>
+ #include <linux/fs.h> // RENAME_NOREPLACE
+ #endif
+@@ -891,7 +891,7 @@ extern "C" LEAN_EXPORT obj_res lean_io_get_random_bytes (size_t nbytes) {
+         return io_result_mk_error(decode_io_error(ENOMEM, NULL));
+     }
  
 -#if !defined(LEAN_WINDOWS)
 +#if !defined(LEAN_WINDOWS) && !defined(LEAN_EMSCRIPTEN)
      int fd_urandom = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
      if (fd_urandom < 0) {
-         return io_result_mk_error(decode_io_error(errno, lean_mk_ascii_string_unchecked("/dev/urandom")));
-@@ -904,13 +904,17 @@ extern "C" LEAN_EXPORT obj_res lean_io_get_random_bytes (size_t nbytes) {
+         int errnum = errno;
+@@ -921,13 +921,18 @@ extern "C" LEAN_EXPORT obj_res lean_io_get_random_bytes (size_t nbytes) {
          }
          remain -= read_sz;
          dst += read_sz;
@@ -19,8 +28,9 @@ index 422e31c..51d5fb5 100644
 +        // WASI `random_get` through `getentropy` (at most 256 bytes per call); no file system.
 +        size_t read_sz = std::min(remain, static_cast<size_t>(256));
 +        if (getentropy(dst, read_sz) != 0) {
++            int errnum = errno;
 +            dec_ref(res);
-+            return io_result_mk_error(decode_io_error(errno, nullptr));
++            return io_result_mk_error(decode_io_error(errnum, nullptr));
 +        }
 +        remain -= read_sz;
 +        dst += read_sz;
@@ -34,7 +44,7 @@ index 422e31c..51d5fb5 100644
          ssize_t nread = read(fd_urandom, dst, read_sz);
          if (nread < 0) {
              if (errno != EINTR) {
-@@ -925,7 +929,7 @@ extern "C" LEAN_EXPORT obj_res lean_io_get_random_bytes (size_t nbytes) {
+@@ -943,7 +948,7 @@ extern "C" LEAN_EXPORT obj_res lean_io_get_random_bytes (size_t nbytes) {
  #endif
      }
  
@@ -43,8 +53,19 @@ index 422e31c..51d5fb5 100644
      close(fd_urandom);
  #endif
      lean_sarray_set_size(res, nbytes);
+@@ -1285,6 +1290,10 @@ extern "C" LEAN_EXPORT obj_res lean_io_rename_if_new(b_obj_arg from, b_obj_arg t
+ #else
+ #if defined(__APPLE__)
+     bool ok = renameatx_np(AT_FDCWD, from_str, AT_FDCWD, to_str, RENAME_EXCL) == 0;
++#elif defined(LEAN_EMSCRIPTEN)
++    // Emscripten has no `renameat2`; the page has no file to rename.
++    errno = ENOSYS;
++    bool ok = false;
+ #else
+     // glibc 2.26 does not yet have `renameat2` (2.28+)
+     bool ok = syscall(SYS_renameat2, AT_FDCWD, from_str, AT_FDCWD, to_str, RENAME_NOREPLACE) == 0;
 diff --git a/src/runtime/thread.h b/src/runtime/thread.h
-index 71513b1..8feb7e3 100644
+index 307da36..e0c5cab 100644
 --- a/src/runtime/thread.h
 +++ b/src/runtime/thread.h
 @@ -70,6 +70,7 @@ public:
@@ -55,16 +76,3 @@ index 71513b1..8feb7e3 100644
  #define LEAN_THREAD_LOCAL
  namespace lean {
  constexpr int memory_order_relaxed = 0;
-diff --git a/src/runtime/uv/system.cpp b/src/runtime/uv/system.cpp
-index f81561e..232f41e 100644
---- a/src/runtime/uv/system.cpp
-+++ b/src/runtime/uv/system.cpp
-@@ -633,7 +633,7 @@ extern "C" LEAN_EXPORT lean_obj_res lean_uv_os_get_passwd() {
- }
- 
- // Std.Internal.UV.System.osGetGroup : IO (Option GroupInfo)
--extern "C" LEAN_EXPORT lean_obj_res lean_uv_os_get_group() {
-+extern "C" LEAN_EXPORT lean_obj_res lean_uv_os_get_group(uint64_t gid) {
-     lean_always_assert(
-         false && ("Please build a version of Lean4 with libuv to invoke this.")
-     );

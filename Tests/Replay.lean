@@ -28,9 +28,15 @@ def fixture (steps : List String) : IO UInt32 := do
     | "exit" => out.flush; return arg.toNat!.toUInt32
     | "late" =>
       let app := (← IO.appPath).toString
-      let _ ← IO.Process.spawn
-        { cmd := app, args := #["--replay-fixture", s!"sleep:{arg}", "hex:6c6174650a"],
-          stderr := .null }
+      let child := #["--replay-fixture", s!"sleep:{arg}", "hex:6c6174650a"]
+      if System.Platform.isWindows then
+        -- Windows ends a Lean program's children with it (libuv's job), not their children.
+        let shell ← IO.Process.spawn
+          { cmd := "cmd.exe", args := #["/d", "/c", "start", "/b", "", app] ++ child,
+            stderr := .null }
+        let _ ← shell.wait
+      else
+        let _ ← IO.Process.spawn { cmd := app, args := child, stderr := .null }
     | "orphan" =>
       let app := (← IO.appPath).toString
       let _ ← IO.Process.spawn { cmd := app, args := #["--replay-fixture", s!"sleep:{arg}"] }
