@@ -304,23 +304,15 @@ js_test() { node_tests tests/schema/ tests/palette/ tests/renovate/ tests/skill/
 
 e2e() { playwright test; }
 
-# Advisories with no fixed release, ignored only while none exists (a fix turns `audit` red):
-# GHSA-vfj7-8cjw-p6xm = braces stack exhaustion on nested brace patterns; reached only through
-# stylelint's globbing of the gate's own literal pattern (`web/**/*.css`), dev tooling only.
-DEV_RESIDUALS=(GHSA-vfj7-8cjw-p6xm)
-
-# Decides `pnpm audit --json` output; split out so tools/gate-probe.sh can feed it a planted
-# report. A missing `advisories` object (registry error) fails.
+# Decides `pnpm audit --json` output: any advisory fails; split out so tools/gate-probe.sh can feed
+# it a planted report. A missing `advisories` object (registry error) fails.
 audit_policy() {
     local found
-    found="$(jq -r --args '
+    found="$(jq -r '
         if (.advisories | type) != "object" then "no advisory report (registry error?)"
         else .advisories[]
-            | if (.github_advisory_id | IN($ARGS.positional[])) then
-                (if (.patched_versions // "<0.0.0") == "<0.0.0" then empty
-                 else "\(.github_advisory_id) (\(.module_name)) now has a fix: \(.patched_versions)" end)
-              else "\(.github_advisory_id) \(.severity) \(.module_name) \(.vulnerable_versions)" end
-        end' "${DEV_RESIDUALS[@]}")" || {
+            | "\(.github_advisory_id) \(.severity) \(.module_name) \(.vulnerable_versions)"
+        end')" || {
         printf 'audit: unreadable advisory report\n' >&2
         return 1
     }
@@ -328,7 +320,7 @@ audit_policy() {
         printf 'audit: %s\n' "$found" >&2
         return 1
     fi
-    printf 'audit: no unaccepted advisories\n'
+    printf 'audit: no advisories\n'
 }
 
 # Lean code carries no third-party package (asserted on the manifest); the JS dev tree is audited
@@ -343,12 +335,14 @@ audit() {
     return $rc
 }
 
-# History + every tracked or untracked-unignored file; live validation stays off (no network).
+# History (merge commits' patches too: a secret added while resolving a merge sits in no other) +
+# every tracked or untracked-unignored file. No network: the two `=false` flags override
+# BETTERLEAKS_VALIDATE | BETTERLEAKS_ANALYZE, under which a found credential is sent to its provider.
 secrets() {
-    local rc=0
+    local rc=0 scan=(--no-banner --redact --validate=false --analyze=false)
     tools_local betterleaks || return 1
-    betterleaks git --no-banner --redact . || rc=1
-    git ls-files -co --exclude-standard -z | xargs -0 -r betterleaks dir --no-banner --redact || rc=1
+    betterleaks git "${scan[@]}" --include=merges . || rc=1
+    git ls-files -co --exclude-standard -z | xargs -0 -r betterleaks fs "${scan[@]}" || rc=1
     return $rc
 }
 

@@ -307,11 +307,9 @@ probe_audit() {
     keep lake-manifest.json
     jq '.packages = [{"name": "planted"}]' lake-manifest.json >"$backup/m.json" && cp "$backup/m.json" lake-manifest.json
     expect audit-lake-packages 'lists Lake packages' audit
-    local open fixed
+    local open
     open='{"advisories":{"1":{"github_advisory_id":"GHSA-plnt-0000-0000","severity":"low","module_name":"planted","vulnerable_versions":"<2","patched_versions":">=2"}}}'
-    fixed="${open/GHSA-plnt-0000-0000/${DEV_RESIDUALS[0]}}"
     expect audit-open-advisory 'GHSA-plnt-0000-0000 low planted' audit_policy <<<"$open"
-    expect audit-residual-fixed 'now has a fix' audit_policy <<<"$fixed"
     expect audit-registry-error 'no advisory report' audit_policy <<<'{"error":{"code":"ERR_PNPM_AUDIT_BAD_RESPONSE"}}'
 }
 
