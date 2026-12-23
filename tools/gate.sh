@@ -519,14 +519,14 @@ meta() {
     return $rc
 }
 
-# Untracked files outside .gitignore, sorted.
-untracked() { git ls-files --others --exclude-standard | sort; }
+# Untracked files outside .gitignore, sorted by byte (as `comm` below reads them on every coreutils).
+untracked() { git ls-files --others --exclude-standard | LC_ALL=C sort; }
 
 # A gate run leaves no untracked, unignored file: each new one = an output .gitignore lacks, or a
 # stage that no longer cleans up after itself. $1 = `untracked` before the run.
 leftovers() {
     local new
-    new="$(comm -13 <(printf '%s\n' "$1") <(untracked))"
+    new="$(LC_ALL=C comm -13 <(printf '%s\n' "$1") <(untracked))"
     [[ -z "$new" ]] && return 0
     printf 'leftovers: the run left files that are neither tracked nor ignored:\n%s\n' "$new" >&2
     return 1

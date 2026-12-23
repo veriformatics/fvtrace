@@ -5,6 +5,9 @@
 # tools/vendor-hacl.sh [--check | --verify] — --check re-downloads + compares, writing nothing;
 # --verify hashes the vendored files against the pins, offline.
 set -euo pipefail
+# One collation for `sort` + `comm`: uutils coreutils sorts by LANG's locale, while its `comm`
+# expects byte order (rc 1, "not in sorted order", on a clean tree).
+export LC_ALL=C
 
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 dest="$root/c/hacl"
