@@ -5,16 +5,18 @@
 // page).
 //   node tools/scale-gui.mjs <fvtrace binary> <trace dir> <page.html>
 // The trace dir is tools/scale.mjs's (trace.json, project/, whatif.txt when the shape has one).
-// Rows on stdout: `<step> <rc> <wall s> - <live JS KiB> 0 <bound s>`, rc 1 = the change never
-// showed within 60 s or the page failed. Steps per mode (`served`, `page`): `first` (navigation →
+// Rows on stdout: `<step> <rc> <wall s> - <live JS KiB> 0` (tools/scale.sh holds each step's bound),
+// rc 1 = the change never showed within 60 s or the page failed. Steps per mode (`served`, `page`): `first` (navigation →
 // the board painted), `select` (a click on the first card's id → its highlight + summary),
 // `details` (a click on the second card's id → its details, the view already held), `busy` (a click
-// on the first card's first symbol → the busy state), `whatif` (→ its answer), `experiment` (a click
-// on the first experiment row's id → its details, the view already held; shapes with experiments);
+// on the first card's first symbol → the busy state), `whatif` (→ its answer), `select-busy` (a
+// claim selected while a what-if runs → its highlight + summary); shapes with experiments:
+// `experiment` (a click on the first experiment row's id → its details, the view already held),
+// `action-busy` + `action` (a click on its first "Suppose …" button → the busy state, the answer);
 // exported also `startup` (the symbol clicked as soon as the board shows, the engine still
-// starting → its answer); `busy`, `whatif` + `startup` only where the shape offers a what-if. Served `first` navigates the moment the server prints its link, the
-// browser + page made before the spawn. `SCALE_GUI_PHASES=<file>` appends that view's phases
-// (`phases`).
+// starting → its answer); the what-if steps only where the shape offers one. Served `first`
+// navigates the moment the server prints its link, the browser + page made before the spawn.
+// `SCALE_GUI_PHASES=<file>` appends that view's phases (`phases`).
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
@@ -42,31 +44,34 @@ const symbol = 'article.circuit button.switch:not([aria-disabled="true"])';
 // fails the session.
 const offersWhatif = existsSync(join(dir, "action.txt")) || whatif !== "";
 const experimentId = ".experiment-meta .ref";
+/** The what-ifs that the selected experiment offers. */
+const action = '#inspector button.action:not([data-key="action:toggle"])';
 
 /** A row; `bytes` undefined = the memory reading failed, which fails the row (a zero would drop it
  * from the memory ratios). @param {string} step @param {number | undefined} ms
- * @param {number} bound @param {number | undefined} bytes */
-function row(step, ms, bound, bytes) {
-  const wall = ms === undefined ? "timeout" : (ms / 1000).toFixed(3);
+ * @param {number | undefined} bytes */
+function row(step, ms, bytes) {
+  const wall = ms === undefined ? "timeout" : (ms / 1000).toFixed(6);
   const rc = ms === undefined || bytes === undefined ? 1 : 0;
-  process.stdout.write(`${step} ${rc} ${wall} - ${Math.round((bytes ?? 0) / 1024)} 0 ${bound}\n`);
+  process.stdout.write(`${step} ${rc} ${wall} - ${Math.round((bytes ?? 0) / 1024)} 0\n`);
 }
 
 /**
- * What a step waits for: the inspector showing a claim (`shown`), its details too (`ready`), an
- * experiment with its details (`experiment`), the busy state (`busy`), a what-if's answer
- * (`answered`).
- * @typedef {{ kind: "shown", id: string } | { kind: "ready", id: string }
+ * What a step waits for: the inspector showing a claim (`shown`; `during` = the click comes while
+ * an evaluation runs), its details too (`ready`), an experiment with its details (`experiment`),
+ * the busy state (`busy`), a what-if's answer (`answered`).
+ * @typedef {{ kind: "shown", id: string, during?: boolean } | { kind: "ready", id: string }
  *   | { kind: "experiment", id: string } | { kind: "busy" } | { kind: "answered" }} Wait
  */
 
 /**
- * Times the next click: from its time stamp to the frame after each wait in `waits` holds.
+ * Times the next click on `target`: from its time stamp to the frame after each wait in `waits`
+ * holds; undefined = it never did, or the page says that it cannot answer.
  * @param {import("@playwright/test").Page} p @param {Wait[]} waits @param {() => Promise<void>} click
- * @returns {Promise<(number | undefined)[]>}
+ * @param {string} [target] @returns {Promise<(number | undefined)[]>}
  */
-async function timed(p, waits, click) {
-  const result = p.evaluate(([ws, wait]) => {
+async function timed(p, waits, click, target = "*") {
+  const result = p.evaluate(([ws, wait, on]) => {
     /** The scenario line when the click came: an answer shows a different one. */
     let before = "";
     let detailsRequested = false;
@@ -98,10 +103,14 @@ async function timed(p, waits, click) {
     };
     return new Promise(
       /** @param {(at: (number | undefined)[]) => void} resolve */ (resolve) => {
+        const clicks = new AbortController();
         document.addEventListener(
           "click",
           (ev) => {
+            if (!(ev.target instanceof Element && ev.target.closest(on))) return;
+            clicks.abort();
             const t0 = ev.timeStamp;
+            const running = document.body.hasAttribute("aria-busy");
             before = document.querySelector("#scenario-text")?.textContent ?? "";
             /** @type {(number | undefined)[]} */
             const at = ws.map(() => undefined);
@@ -125,7 +134,16 @@ async function timed(p, waits, click) {
               resolve(at);
             };
             const give = setTimeout(finish, wait);
+            // A failed engine shows the recorded facts again, which is a change but no answer.
+            const failed = () =>
+              ws.some((w) => w.kind === "shown" && w.during && !running) ||
+              (ws.some((w) => w.kind === "answered") &&
+                document.querySelector("#error")?.hasAttribute("hidden") === false);
             const check = () => {
+              if (failed()) {
+                finish();
+                return;
+              }
               ws.forEach((_, i) => {
                 if (at[i] === undefined && holds(i))
                   requestAnimationFrame(() => {
@@ -139,11 +157,11 @@ async function timed(p, waits, click) {
             };
             check();
           },
-          { capture: true, once: true },
+          { capture: true, signal: clicks.signal },
         );
       },
     );
-  }, /** @type {[Wait[], number]} */ ([waits, patience]));
+  }, /** @type {[Wait[], number, string]} */ ([waits, patience, target]));
   // A click that throws (the browser closed under a signal) abandons `result`: its rejection must
   // not end the process before the server is stopped.
   result.catch(() => {});
@@ -151,8 +169,8 @@ async function timed(p, waits, click) {
   return result;
 }
 
-/** The first view: navigation start → the frame after the board's first rows (the app marks it
- * `fvtrace:painted`). @param {import("@playwright/test").Page} p @param {string} url */
+/** The first view: navigation start → the frame after the one that painted the board's first rows
+ * (the app marks it `fvtrace:painted`). @param {import("@playwright/test").Page} p @param {string} url */
 async function first(p, url) {
   await p.goto(url, { waitUntil: "commit" });
   return p.evaluate(
@@ -249,11 +267,11 @@ async function phases(p, at, ms) {
  * @param {"served" | "page"} mode @param {string} url @param {number[]} [at] served: spawn + link */
 async function steps(p, mode, url, at) {
   const context = p.context();
-  /** @type {[string, number | undefined, number, number?][]} */
+  /** @type {[string, number | undefined, number?][]} */
   const rows = [];
   try {
     const ms = await marked(`${mode}:first`, () => first(p, url));
-    rows.push([`gui:${mode}:first`, ms, 10]);
+    rows.push([`gui:${mode}:first`, ms]);
     // Telemetry never fails a graded step.
     if (at)
       await phases(p, at, ms).catch((/** @type {unknown} */ e) => {
@@ -268,7 +286,7 @@ async function steps(p, mode, url, at) {
     const [select] = await marked(`${mode}:select`, () =>
       timed(p, [{ kind: "shown", id: a }], () => p.locator(cardId).first().click()),
     );
-    rows.push([`gui:${mode}:select`, select, 0.1]);
+    rows.push([`gui:${mode}:select`, select]);
     await p.waitForFunction(() => !document.body.hasAttribute("aria-busy"));
     const [ready] = await marked(`${mode}:details`, () =>
       timed(p, [{ kind: "ready", id: b }], () =>
@@ -278,7 +296,7 @@ async function steps(p, mode, url, at) {
           .click(),
       ),
     );
-    rows.push([`gui:${mode}:details`, ready, 1]);
+    rows.push([`gui:${mode}:details`, ready]);
     await p.waitForFunction(() => !document.body.hasAttribute("aria-busy"));
     const symbols = await p.locator(symbol).count();
     if (symbols > 0 !== offersWhatif) {
@@ -291,7 +309,26 @@ async function steps(p, mode, url, at) {
       const [busy, answered] = await marked(`${mode}:whatif`, () =>
         timed(p, [{ kind: "busy" }, { kind: "answered" }], () => p.locator(symbol).first().click()),
       );
-      rows.push([`gui:${mode}:busy`, busy, 0.1], [`gui:${mode}:whatif`, answered, 10]);
+      rows.push([`gui:${mode}:busy`, busy], [`gui:${mode}:whatif`, answered]);
+      // Both clicks in one task, so the second one always meets the first one's evaluation.
+      const [during] = await marked(`${mode}:select-busy`, () =>
+        timed(
+          p,
+          [{ kind: "shown", id: a, during: true }],
+          () =>
+            p.evaluate(
+              (selectors) => {
+                for (const s of selectors) {
+                  const el = document.querySelector(s);
+                  if (el instanceof HTMLElement) el.click();
+                }
+              },
+              [symbol, cardId],
+            ),
+          cardId,
+        ),
+      );
+      rows.push([`gui:${mode}:select-busy`, during]);
     }
     // Last, so the claim steps keep the selection they had: an experiment's details re-asked
     // after the what-if would lengthen its answer.
@@ -301,7 +338,12 @@ async function steps(p, mode, url, at) {
       const [shown] = await marked(`${mode}:experiment`, () =>
         timed(p, [{ kind: "experiment", id: e }], () => p.locator(experimentId).first().click()),
       );
-      rows.push([`gui:${mode}:experiment`, shown, 1]);
+      rows.push([`gui:${mode}:experiment`, shown]);
+      await p.waitForFunction(() => !document.body.hasAttribute("aria-busy"));
+      const [busy, answered] = await marked(`${mode}:action`, () =>
+        timed(p, [{ kind: "busy" }, { kind: "answered" }], () => p.locator(action).first().click()),
+      );
+      rows.push([`gui:${mode}:action-busy`, busy], [`gui:${mode}:action`, answered]);
     }
     if (symbols > 0 && mode === "page") {
       // A click while the engine starts: a fresh page, its symbol clicked once the board shows.
@@ -311,7 +353,7 @@ async function steps(p, mode, url, at) {
         await first(q, url);
         return timed(q, [{ kind: "answered" }], () => q.locator(symbol).first().click());
       });
-      rows.push(["gui:page:startup", startup, 10, await heap(q)]);
+      rows.push(["gui:page:startup", startup, await heap(q)]);
     }
   } catch (e) {
     process.stderr.write(`${mode}: ${String(e)}\n`);
@@ -320,7 +362,7 @@ async function steps(p, mode, url, at) {
       process.stderr.write(`${mode}: memory: ${String(e)}\n`);
       return undefined;
     });
-    for (const [step, ms, bound, own] of rows) row(step, ms, bound, own ?? live);
+    for (const [step, ms, own] of rows) row(step, ms, own ?? live);
     await context.close();
   }
 }

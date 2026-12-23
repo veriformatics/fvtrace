@@ -377,16 +377,15 @@ A reviewer checks that each sentence says what its theorem proves.
   `bash tools/gate-ledger.sh summary` shows the runs, the time and the failures of each check.
 - `bash tools/gate-probe.sh` shows that each purpose-built check fails on a planted error.
 - `bash tools/scale.sh --assert` times the commands, `fvtrace serve`, the engine of an exported
-  page and the browser view on generated traces of up to 16 MiB. It grades seven trace shapes.
-  It fails when a command takes more than 10 seconds, when the browser view is slower than its
-  limits (0.1 seconds to show a selection, 1 second for its details, 10 seconds for a what-if),
-  or when the time or the memory grows more than 2.5 times when the trace doubles. It reports
-  the other shapes without a limit. Run it on an idle computer.
+  page and the browser view on generated traces of up to 16 MiB. It grades eight trace shapes and
+  takes each time as the fastest of three runs. It fails when a run fails, when a command takes
+  more than 10 seconds, when the browser view is slower than its limits (0.1 seconds to show a
+  selection, 1 second for its details, 10 seconds for a what-if), or when the time or the memory
+  grows more than 2.5 times when the trace doubles. It reports the other shapes without a limit.
+  Run it on an idle computer.
 - `bash tools/compare.sh OLD NEW` runs two `fvtrace` programs on the same inputs. It fails when
-  a run does not finish in time. It also fails when the outputs differ. Outputs in the same
-  format must be equal byte for byte. When the older program prints the earlier evaluation
-  format, the tool first translates that output to the current format. It then compares the
-  structure.
+  a run does not finish in time. It also fails when the outputs, the messages or the exit codes
+  are not equal byte for byte.
 - `bash tools/pin-wasm.sh emsdk VERSION` or `bash tools/pin-wasm.sh lean VERSION` updates the
   pinned downloads of the engine build (`tools/wasm.lock`).
 

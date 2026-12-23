@@ -16,7 +16,8 @@
 //               effort hours / days / weeks / months by i mod 4
 //   exclusions  wide, F_i open on lean for even i, + X_i between E_i and F_{i+1 mod n}: odd i
 //               proved on lean with a current receipt (raising E_i derives F_{i+1} violated),
-//               even i assumed (raising E_i makes the subject conflict)
+//               even i assumed (raising E_i makes the subject conflict; at an odd n the last one's
+//               F_0 is open, so it derives nothing, and n = 1 has no exclusion)
 //   outcomes    wide + one experiment whose success proves every E_i
 //   prereqs     wide + R_i (success {E_i: proved}) requiring R_{i-1} (first third: a chain) or
 //               R_t (second third: a star); last third: Y_i on prospective subject P_i, which it
@@ -39,7 +40,7 @@
 //   invalid     wide with every fact + claim declared twice + R_i naming an undeclared fact U_i
 // A proved receipt pins project/proof.txt + its statement digest (D-canon manifest).
 import { createHash } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const LIMIT = 16 * 1024 * 1024;
@@ -500,6 +501,9 @@ if (arg === "cap") {
   mkdirSync(join(dir, "project"), { recursive: true });
   writeFileSync(join(dir, "project", "proof.txt"), PROOF);
   writeFileSync(join(dir, "trace.json"), trace(shape, n));
+  // The optional files of a trace written here before would speak for this one.
+  for (const f of ["whatif.txt", "action.txt", "no-board.txt"])
+    rmSync(join(dir, f), { force: true });
   const whatif = whatifOf(shape);
   if (whatif) writeFileSync(join(dir, "whatif.txt"), whatif(n));
   const action = actionOf(shape, n);

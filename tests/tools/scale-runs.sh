@@ -3,7 +3,7 @@
 # run outranks the faster ones beside it; a step missing from a run is left out.
 set -uo pipefail
 # shellcheck source=/dev/null
-source <(sed -n -e '/^fastest() {/,/^}/p' -e '/^walls() {/p' tools/scale.sh)
+source <(sed -n -e '/^fastest() {/,/^}/p' -e '/^walls() {/,/}$/p' tools/scale.sh)
 work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT
 bad() {
@@ -27,4 +27,9 @@ printf '%s\n' 'check 0 0.19 0.18 100 5' 'check 0 0.14 0.13 101 5' 'check 0 0.16 
 [[ "$(fastest "$work/cli")" == 'check 0 0.14 0.13 101 5' ]] || bad "the fastest CLI run"
 printf '%s\n' 'check 0 0.19 0.18 100 5' 'check 124 timeout - 0 0' >"$work/cli"
 [[ "$(fastest "$work/cli")" == 'check 124 timeout - 0 0' ]] || bad "a CLI run that timed out"
+# A run whose memory or output size was not read counts as failed, however slow it was.
+for unread in 'eval 0 0.19 0.18 0 5' 'eval 0 0.19 0.18 100 -'; do
+    printf '%s\n' "$unread" 'eval 0 0.14 0.13 101 5' >"$work/cli"
+    [[ "$(fastest "$work/cli")" == "$unread" ]] || bad "an unread instrument: $unread"
+done
 printf 'each row = its fastest run; a failed or unfinished run outranks it\n'

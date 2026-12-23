@@ -6,8 +6,9 @@
 // the package counter once, the core counters once per core), `pkg_w` (RAPL energy, root only),
 // `busy` (busy CPUs' worth), `mhz` (scaling_cur_freq weighted by each CPU's busy share: the
 // active cores' clock), `psi_cpu` + `psi_mem` + `psi_io` (stall ms, "some"), `avail_mib`, `swap`
-// (pages in + out), `run` (runnable tasks), `top` (the 3 busiest processes, % of one CPU); at exit
-// `e <utc ms> self_cpu_ms=…` (this sampler's own cost). Timing tools add `m <utc ms> …` marks.
+// (pages in + out), `run` (runnable tasks), `top` (the 3 busiest of the processes that lived through
+// the whole interval, % of one CPU: one born inside it goes unseen); at exit `e <utc ms>
+// self_cpu_ms=…` (this sampler's own cost). Timing tools add `m <utc ms> …` marks.
 import { appendFileSync, readFileSync, readdirSync } from "node:fs";
 import { cpus, release } from "node:os";
 

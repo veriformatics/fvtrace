@@ -22,7 +22,8 @@ export function serve(bin, args, options, force = 5000) {
   const link = new Promise((resolve, reject) => {
     server.stdout.on("data", (/** @type {Buffer} */ chunk) => {
       out += chunk.toString();
-      const m = /^(?:Open (http:\/\/\S+)|Serving (http:\/\/\S+) with the token in .+)$/m.exec(out);
+      // A whole line alone: a chunk may end inside the link.
+      const m = /^(?:Open (http:\/\/\S+)|Serving (http:\/\/\S+) with the token in .+)\n/m.exec(out);
       const found = m?.[1] ?? m?.[2];
       if (found) resolve(found);
     });

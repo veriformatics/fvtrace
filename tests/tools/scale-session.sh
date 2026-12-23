@@ -4,8 +4,8 @@ set -uo pipefail
 source <(sed -n '/^session_row() {/,/^}/p' tools/scale.sh)
 work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT
-for kind in page gui; do
-    printf '%s 0 0.010 - 1024 0 0.1\n' "$kind:served:select" >"$work/$kind.rows"
+for kind in serve page gui; do
+    printf '%s 0 0.010 - 1024 0\n' "$kind:served:select" >"$work/$kind.rows"
     for status in 3 124; do
         printf '%s\n' "$status" >"$work/$kind.rc"
         read -r rc _ < <(session_row "$work" "$kind:served:select")
@@ -19,7 +19,7 @@ for kind in page gui; do
     [[ $rc -eq 0 && $wall == 0.010 ]] || exit 1
 done
 # A GUI run that ended (rc 0) before its what-if printed no busy row: that row fails (rc 1).
-printf 'gui:served:select 0 0.010 - 1024 0 0.1\n' >"$work/gui.rows"
+printf 'gui:served:select 0 0.010 - 1024 0\n' >"$work/gui.rows"
 printf '0\n' >"$work/gui.rc"
 read -r rc _ < <(session_row "$work" gui:served:busy)
 [[ $rc -eq 1 ]] || {

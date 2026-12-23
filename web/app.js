@@ -1074,7 +1074,10 @@ function render() {
   if (!boardShown) {
     boardShown = true;
     performance.mark("fvtrace:board");
-    requestAnimationFrame(() => performance.mark("fvtrace:painted"));
+    // A frame's callbacks run before its paint: the next frame's come after it.
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => performance.mark("fvtrace:painted"));
+    });
   }
 }
 

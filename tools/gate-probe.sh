@@ -880,9 +880,19 @@ probe_examples() {
 # tools/scale.sh --assert (the F5 acceptance, run by hand on an idle host) grades rc, timeout, wall
 # time + per-doubling ratio of each row's fastest run, a failed run outranking. A stub stands in for
 # fvtrace: it sleeps STUB_K × n² s (n from its trace folder's name) and exits STUB_RC.
+# stand_in PROGRAM SCRIPT: puts a stand-in ($real = the program itself) into a folder of its own +
+# prints a PATH that finds it first.
+stand_in() {
+    local dir
+    dir="$(mktemp -d -p "$backup")"
+    printf '#!/usr/bin/env bash\nreal=%q\n%s\n' "$(command -v "$1")" "$2" >"$dir/$1"
+    chmod +x "$dir/$1"
+    printf '%s' "$dir:$PATH"
+}
 probe_scale() {
     allow scale-session-exits bash tests/tools/scale-session.sh
-    allow scale-details-transition node --test tools/probes/scale-gui.test.mjs
+    allow scale-gui-intervals node --test tools/probes/scale-gui.test.mjs
+    allow scale-link-whole node --test tools/probes/serve-link.test.mjs
     allow scale-spawn-cleanup node --test tools/probes/scale-spawn.test.mjs
     allow scale-browser-first node --test tools/probes/scale-order.test.mjs
     allow scale-runs-pick bash tests/tools/scale-runs.sh
@@ -894,21 +904,26 @@ probe_scale() {
 # shape alone), n = the size in the trace folder's name; exits STUB_RC (STUB_ONLY: for that command
 # alone). `export` writes a page
 # whose engine cannot start; `serve` with STUB_SERVE = a server that answers with that HTTP status
-# after k·n² s. STUB_COUNT = a folder counting each command's runs per n: on run STUB_FAIL_RUN
+# after k·n² s (STUB_EMPTY: an empty document; STUB_DIES: it exits 7 once it answered the action). STUB_COUNT = a folder counting each command's runs per n: on run STUB_FAIL_RUN
 # it exits 3, and with STUB_SLOW_RUN it sleeps on that run alone.
 trace=""
 for ((i = 1; i < $#; i++)); do [[ ${!i} == --trace ]] && { j=$((i + 1)); trace="${!j}"; }; done
 dir="${trace%/trace.json}" n="${dir##*-}" shape="${dir##*/}"
 if [[ $1 == serve && -n "${STUB_SERVE:-}" ]]; then
     exec python3 -c '
-import http.server, os, sys, time
+import http.server, json, os, sys, time
 class Answer(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
-        self.rfile.read(int(self.headers["Content-Length"]))
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         time.sleep(float(os.environ.get("STUB_K", "0")) * int(sys.argv[1]) ** 2)
         self.send_response(int(os.environ["STUB_SERVE"]))
         self.end_headers()
-        self.wfile.write(b"{}")
+        kind = "details/1" if "details" in body else "evaluation/2"
+        answer = {} if "STUB_EMPTY" in os.environ else {"schema": f"fvtrace.{kind}"}
+        self.wfile.write(json.dumps(answer).encode())
+        if "STUB_DIES" in os.environ and "action" in body:
+            self.wfile.flush()
+            os._exit(7)
     def log_message(self, *args):
         pass
 s = http.server.HTTPServer(("127.0.0.1", 0), Answer)
@@ -936,7 +951,14 @@ STUB
     # since a driver that misses the exit waits for a link that never comes (rc 124, no cause).
     STUB_RC=3 expect scale-gui-serve-exit 'fvtrace serve exited' \
         timeout 60 node tools/scale-gui.mjs "$stub" "$backup/wide-2" "$backup/page.html"
-    local run=(bash tools/scale.sh --assert --bin "$stub" --n "2 4" wide)
+    # A stand-in GUI driver: the real one would wait a minute per step for a page that never comes.
+    local gui="$backup/scale-gui-stub.mjs"
+    cat >"$gui" <<'STUB'
+const steps = ["first", "select", "details", "busy", "whatif", "select-busy"].flatMap((s) => [`served:${s}`, `page:${s}`]);
+for (const s of [...steps, "page:startup"])
+  process.stdout.write(`gui:${s} 0 ${s === "served:select" ? "0.500" : "0.010"} - 1024 0\n`);
+STUB
+    local run=(bash tools/scale.sh --assert --bin "$stub" --gui "$gui" --n "2 4" wide)
     STUB_RC=3 expect scale-rc 'FAIL wide check n=2: rc 3' "${run[@]}"
     STUB_RC=3 STUB_ONLY=plan expect scale-text 'FAIL wide plan n=2: rc 3' "${run[@]}"
     STUB_K=0.02 expect scale-ratio 'FAIL wide check n=2→4: ratio [0-9.]+ > 2.5 per doubling' "${run[@]}"
@@ -954,7 +976,29 @@ STUB
     STUB_SERVE=500 expect scale-serve-status 'FAIL wide serve:action n=2: rc 500' "${run[@]}"
     STUB_SERVE=200 STUB_K=0.2 expect scale-serve-timeout 'FAIL wide serve:action n=4: timeout after 1 s' \
         "${run[@]}" --timeout 1
+    STUB_SERVE=200 STUB_EMPTY=1 expect scale-serve-empty 'FAIL wide serve:action n=2: rc 1' "${run[@]}"
+    STUB_SERVE=200 STUB_DIES=1 expect scale-serve-dies 'FAIL wide serve:whatif|FAIL wide serve:action n=2: rc 7' \
+        "${run[@]}"
     expect scale-page 'FAIL wide page n=2: rc 2' "${run[@]}"
+    allow scale-page-answers node --test tools/probes/scale-page.test.mjs
+    # An instrument that fails (its exit status alone tells) fails the run it measured; the
+    # generator's failure is no empty list of shapes, and a shape without items times nothing.
+    # shellcheck disable=SC2016 # the stand-ins' own scripts
+    {
+        PATH="$(stand_in wc '"$real" "$@" >/dev/null; exit 7')" \
+            expect scale-no-bytes 'FAIL wide check n=2: no output size' "${run[@]}"
+        STUB_SERVE=200 PATH="$(stand_in awk '[[ $* == *VmHWM* ]] && exit 7; exec "$real" "$@"')" \
+            expect scale-no-rss 'FAIL wide serve n=2: no memory reading' "${run[@]}"
+        PATH="$(stand_in node '[[ $1 == */scale.mjs && $2 == shapes ]] && { echo wide; exit 7; }; exec "$real" "$@"')" \
+            expect scale-no-shapes 'the generator lists no shape wide' \
+            bash tools/scale.sh --assert --bin "$stub" --n 2
+        PATH="$(stand_in node '"$real" "$@" || exit; [[ $1 == */scale.mjs && $# -eq 4 ]] && rm -f "$4/items.txt"; exit 0')" \
+            expect scale-no-items 'wide names no item to time' "${run[@]}"
+    }
+    # A trace written over another shape's keeps none of its optional files.
+    # shellcheck disable=SC2016 # the check's own script
+    allow scale-stale-files bash -c 'for s in invalid whatif receipts; do node tools/scale.mjs "$s" 3 "$1" || exit 2; done
+        ! ls "$1" | grep -E "^(action|whatif|no-board).txt$"' _ "$backup/reused"
     # Runs: a failure on the second run fails the row; a slow first run fails one run alone and
     # passes as the fastest of three.
     STUB_COUNT="$(mktemp -d -p "$backup")" STUB_FAIL_RUN=2 expect scale-runs-failed \
@@ -965,15 +1009,13 @@ STUB
     STUB_COUNT="$(mktemp -d -p "$backup")" STUB_SLOW_RUN=1 STUB_K=0.02 allow scale-runs-fastest \
         bash -c 'out="$("$@")"; grep -Eq "^wide +4 .* check +0 " <<<"$out" &&
             ! grep -q "FAIL wide check n=4: wall" <<<"$out"' _ "${run[@]}" --max-wall 0.1
-    # The GUI rows: a stand-in driver whose served selection takes 0.5 s against its 0.1 s bound.
-    local gui="$backup/scale-gui-stub.mjs"
-    cat >"$gui" <<'STUB'
-const steps = ["first", "select", "details", "busy", "whatif"].flatMap((s) => [`served:${s}`, `page:${s}`]);
-for (const s of [...steps, "page:startup"])
-  process.stdout.write(`gui:${s} 0 ${s === "served:select" ? "0.500" : "0.010"} - 0 0 0.1\n`);
-STUB
-    expect scale-gui-bound 'FAIL wide gui:served:select n=2: wall 0.500 s > 0.1 s' \
-        "${run[@]}" --gui "$gui"
+    # The stand-in GUI driver's served selection takes 0.5 s against its 0.1 s bound; the other's
+    # passes the bound by less than the table shows.
+    local gclose="$backup/scale-gui-close.mjs"
+    expect scale-gui-bound 'FAIL wide gui:served:select n=2: wall 0.500 s > 0.1 s' "${run[@]}"
+    sed 's/"0.500"/"0.100400"/' "$gui" >"$gclose"
+    expect scale-gui-close 'FAIL wide gui:served:select n=2: wall 0.100400 s > 0.1 s' \
+        "${run[@]}" --gui "$gclose"
     local gexit="$backup/scale-gui-exit.mjs"
     sed 's/s === "served:select" ? "0.500" : "0.010"/"0.010"/' "$gui" >"$gexit"
     printf 'process.exit(Number(process.env.GUI_RC));\n' >>"$gexit"
@@ -999,62 +1041,49 @@ import { readFileSync, writeFileSync } from "node:fs";
 let run = 1;
 try { run += Number(readFileSync(process.env.GUI_COUNT, "utf8")); } catch {}
 writeFileSync(process.env.GUI_COUNT, String(run));
-const steps = ["first", "select", "details", "busy", "whatif"].flatMap((s) => [`served:${s}`, `page:${s}`]);
-for (const s of [...steps, "page:startup"]) process.stdout.write(`gui:${s} 0 0.010 - 0 0 0.1\n`);
+const steps = ["first", "select", "details", "busy", "whatif", "select-busy"].flatMap((s) => [`served:${s}`, `page:${s}`]);
+for (const s of [...steps, "page:startup"]) process.stdout.write(`gui:${s} 0 0.010 - 1024 0\n`);
 process.exit(run === 2 ? 3 : 0);
 STUB
     GUI_COUNT="$backup/gui-count" expect scale-runs-session 'FAIL wide gui:served:select n=2: rc 3' \
         bash tools/scale.sh --assert --bin "$stub" --n 2 --gui "$gflaky" wide
-    # A shape with experiments adds the experiment step: its row is graded at its own 1 s bound.
+    # A shape with experiments adds the experiment + action steps: its row is graded at its own 1 s
+    # bound, and a driver that times no action fails.
     local gexp="$backup/scale-gui-experiment.mjs"
     cat >"$gexp" <<'STUB'
-const steps = ["first", "select", "details", "busy", "whatif", "experiment"];
+const steps = ["first", "select", "details", "busy", "whatif", "select-busy", "experiment"];
 for (const s of [...steps.flatMap((x) => [`served:${x}`, `page:${x}`]), "page:startup"])
-  process.stdout.write(`gui:${s} 0 ${s === "served:experiment" ? "1.500" : "0.010"} - 0 0 1\n`);
+  process.stdout.write(`gui:${s} 0 ${s === "served:experiment" ? "1.500" : "0.010"} - 1024 0\n`);
 STUB
     expect scale-gui-experiment 'FAIL outcomes gui:served:experiment n=2: wall 1.500 s > 1 s' \
         bash tools/scale.sh --assert --bin "$stub" --n "2 4" --gui "$gexp" outcomes
-    allow scale-pass bash tools/scale.sh --assert --n "2 4" --max-ratio 100 wide
+    expect scale-gui-action 'FAIL outcomes gui:served:action n=2: rc 1' \
+        bash tools/scale.sh --assert --bin "$stub" --n 2 --gui "$gexp" outcomes
+    # The real binary + driver: every demanded row is there and answered. Its times say nothing here
+    # (the host may be loaded), so each bound is wide.
+    allow scale-pass bash tools/scale.sh --assert --n "2 4" --max-ratio 100 --loose 100 wide outcomes
 }
 
-# tools/compare.sh (cross-revision byte equality) fails on any difference: two stand-in binaries
-# that exit differently differ on every run, one compared with itself on none; a run past the
-# time limit fails too.
+# tools/compare.sh (cross-revision byte equality): stand-ins that differ in one place each
+# (tools/probes/compare.test.mjs), one compared with itself, a run past the time limit.
 probe_compare() {
-    allow compare-oracle-integrity node --test tools/probes/compare.test.mjs
-    # Own stand-ins: a host's /bin/true + /bin/false can be one multicall binary (NixOS coreutils),
-    # which behaves alike once run by its real path, so the planted rc difference vanishes.
-    local yes="$backup/exit-0" no="$backup/exit-1"
-    printf '#!/usr/bin/env bash\nexit 0\n' >"$yes"
-    printf '#!/usr/bin/env bash\nexit 1\n' >"$no"
-    chmod +x "$yes" "$no"
-    expect compare-differ 'DIFF self check \(rc\)' bash tools/compare.sh "$yes" "$no"
+    allow compare-differences node --test tools/probes/compare.test.mjs
     local same="$backup/same-json"
     cat >"$same" <<'STUB'
 #!/usr/bin/env bash
-printf '%s\n' '{"schema":"fvtrace.evaluation/2","actions":[],"experiments":[],"claims":[],"facts":[]}'
+printf '%s\n' '{"schema":"fvtrace.evaluation/2","actions":[{"id":"a"}],"experiments":[],"claims":[{"id":"c"}],"facts":[]}'
 STUB
     chmod +x "$same"
     allow compare-same bash tools/compare.sh "$same" "$same"
-    # Equal partial output proves nothing: a stand-in whose first run outlasts the limit.
-    local slow="$backup/slow-once"
-    # shellcheck disable=SC2016 # the stand-in's own script text
-    printf '#!/usr/bin/env bash\n[[ -e "$0.ran" ]] || { : >"$0.ran"; sleep 3; }\n' >"$slow"
+    # Equal partial output proves nothing: both stall alike.
+    local slow="$backup/slow-whatif"
+    { cat "$same"; printf '[[ " $* " != *" O9=proved "* ]] || sleep 3\n'; } >"$slow"
     chmod +x "$slow"
-    expect compare-timeout 'TIMEOUT old form eval' bash tools/compare.sh --timeout 1 "$slow" "$slow"
-    # The v1 → v2 paths time out too: both binaries stall alike (equal partial output, equal rc), on
-    # a JSON comparison and on an expansion oracle.
-    local json="$backup/slow-whatif" oracle="$backup/slow-action"
-    printf '%s\n' '#!/usr/bin/env bash' '[[ " $* " == *" O9=proved "* ]] && sleep 3' 'exit 0' >"$json"
-    printf '%s\n' '#!/usr/bin/env bash' 'case " $* " in' \
-        '*" --action "*) sleep 3 ;;' \
-        '" eval --trace "*) printf '"'"'{"actions":[{"id":"a","overrides":[]}]}\n'"'"' ;;' \
-        'esac' >"$oracle"
-    chmod +x "$json" "$oracle"
-    expect compare-json-timeout 'TIMEOUT old self eval --whatif O9=proved' \
-        bash tools/compare.sh --timeout 1 "$json" "$json"
-    expect compare-oracle-timeout 'TIMEOUT new self eval --action a' \
-        bash tools/compare.sh --timeout 1 "$oracle" "$oracle"
+    expect compare-timeout 'TIMEOUT new self eval --whatif O9=proved' \
+        bash tools/compare.sh --timeout 1 "$slow" "$slow" wide
+    # shellcheck disable=SC2016 # the stand-in's own script
+    PATH="$(stand_in node '[[ $2 == shapes ]] && exit 7; exec "$real" "$@"')" \
+        expect compare-no-shapes 'the generator lists no shape' bash tools/compare.sh "$same" "$same"
 }
 
 # tools/release.sh check (each CI build's archive + each downloaded release archive): a digest that
