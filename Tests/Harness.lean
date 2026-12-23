@@ -57,8 +57,8 @@ def capture {α : Type} (act : IO α) : IO (α × String × String) := do
   return (r, o, e)
 
 /-- Creates `link` → `target` (an existing file or folder): `ln -s`; on Windows (CI runs as an
-administrator, who may create links) PowerShell's `New-Item`, one `-Command` string: Lean quotes
-every argument, and cmd.exe misreads a quoted `/c`. A failure prints the command's stderr. -/
+administrator, who may create links) PowerShell's `New-Item`. A failure prints the command's
+stderr. -/
 def symlink (target link : System.FilePath) : IO Bool := do
   let quote := fun (p : System.FilePath) => "'" ++ p.toString.replace "'" "''" ++ "'"
   let out ← if System.Platform.isWindows then
@@ -71,7 +71,7 @@ def symlink (target link : System.FilePath) : IO Bool := do
   return out.exitCode == 0
 
 /-- Removes a link itself, never what it points at: a link to a folder goes with rmdir on Windows,
-with unlink elsewhere. A test removes each link it made, since Lean 4.35's `removeDirAll` (the temp
+with unlink elsewhere. A test removes each link it made, since Lean's `removeDirAll` (the temp
 folder's cleanup) enters a link to a folder on Windows. -/
 def unlink (link : System.FilePath) : IO Unit :=
   try IO.FS.removeFile link catch _ => IO.FS.removeDir link

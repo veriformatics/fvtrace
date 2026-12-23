@@ -172,15 +172,11 @@ def pureTests : TestM Unit := do
   checkEq "wasm: the runtime's sources from its CMake list"
     (Build.runtimeSources "set(\n  RUNTIME_OBJS\n  debug.cpp\n\tthread.cpp\n  uv/tcp.cpp\n)\nx.cpp")
     ["debug.cpp", "thread.cpp", "uv/tcp.cpp"]
-  let allowed := "wasm-ld: warning: function signature mismatch: lean_io_create_tempdir\n" ++
-    ">>> defined as () -> i32 in Init_System_IO.o\n>>> defined as (i32) -> i32 in io.o\n"
-  checkEq "wasm: the accepted linker warnings pass" (Build.unexpectedWarnings allowed) []
-  let planted := "wasm-ld: warning: function signature mismatch: initialize_fvtrace_Fvtrace_X"
-  checkEq "wasm: another linker warning is reported"
-    (Build.unexpectedWarnings (allowed ++ planted)) [planted]
-  let prefixed := "wasm-ld: warning: function signature mismatch: lean_io_create_tempfile_extra"
-  checkEq "wasm: a warning naming an allowed one's prefix is reported (exact match)"
-    (Build.unexpectedWarnings prefixed) [prefixed]
+  let warned := "wasm-ld: warning: function signature mismatch: lean_io_create_tempdir"
+  checkEq "wasm: a linker warning is reported, its detail lines left out"
+    (Build.linkerWarnings (warned ++ "\n>>> defined as () -> i32 in Init_System_IO.o\n")) [warned]
+  checkEq "wasm: linker output without a warning reports none"
+    (Build.linkerWarnings "cache:INFO: generating system library\n") []
 
 /-- Fetched-input markers: one counts only beside its folder; replacing the folder removes it
 first, so a failed refresh leaves no marker vouching for a half-written folder. -/

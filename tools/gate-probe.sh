@@ -992,6 +992,34 @@ probe_fast_engine() {
     expect fast-engine-key-change 'engine inputs changed' "${same[@]}" "$key"
 }
 
+# Every pinned scanner missing from .tools/bin (a fetch that installs none) while the host holds
+# each: the fast gate's scanner stages + `workflows` fail, and no host copy runs.
+probe_fast_tools() {
+    local d="$backup/fast-tools" name run
+    mkdir -p "$d/tools" "$d/host"
+    cp tools/{gate.sh,lean-env.sh,fast-gate.sh,tools.lock} "$d/tools/"
+    : >"$d/tools/fetch-tools.sh"
+    while read -r name; do
+        printf '#!/bin/sh\necho %s >>%q\n' "$name" "$d/ran" >"$d/host/$name"
+        chmod +x "$d/host/$name"
+    done < <(awk 'NF && $1 !~ /^#/ { print $1 }' tools/tools.lock | sort -u)
+    cat >>"$d/tools/gate.sh" <<'STUB'
+for name in $(stage_names); do
+    case $name in
+        tools | secrets | shell | workflows) ;;
+        *) eval "${name//-/_}() { :; }" ;;
+    esac
+done
+engine_key() { echo key; }
+STUB
+    run=(env GATE_LEDGER= PATH="$d/host:$PATH" bash)
+    expect fast-gate-host-scanner '^FAILED: tools secrets shell$' "${run[@]}" "$d/tools/fast-gate.sh"
+    # shellcheck disable=SC2016 # the inner script's own expansions
+    expect workflows-host-scanner 'tools: zizmor resolves to "[^"]*/host/zizmor", not ' \
+        "${run[@]}" -c 'source "$1/tools/gate.sh"; workflows' _ "$d"
+    allow host-scanner-unrun test ! -e "$d/ran"
+}
+
 # The side-by-side group (tools/gate.sh TOGETHER): a red stage in it reaches `failed`, its log + rc
 # print, a green one stays green.
 probe_together() {
@@ -1082,7 +1110,7 @@ probe_dispatch() {
 
 probes=("$@")
 [[ ${#probes[@]} -gt 0 ]] ||
-    probes=(lean_style fanout meta trust trust_implemented_by capability replay_policy trust_cache audit vendor cli lean_pure palette assets engine examples wasm scale compare release locks dispatch mutate install release_guard release_tmpdir c_headers load ledger fast_engine together empty_inputs layout renovate provision install_dir fetch_retry fetch_zip lean_version skill_frontmatter leftovers filler ci_gate meta_lint fuzz)
+    probes=(lean_style fanout meta trust trust_implemented_by capability replay_policy trust_cache audit vendor cli lean_pure palette assets engine examples wasm scale compare release locks dispatch mutate install release_guard release_tmpdir c_headers load ledger fast_engine fast_tools together empty_inputs layout renovate provision install_dir fetch_retry fetch_zip lean_version skill_frontmatter leftovers filler ci_gate meta_lint fuzz)
 for p in "${probes[@]}"; do
     if ! declare -F "probe_$p" >/dev/null; then
         printf 'unknown probe: %s\n' "$p" >&2

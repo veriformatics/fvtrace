@@ -144,16 +144,20 @@ shard_names() { awk 'NF { for (i = 2; i <= NF; i++) if (!seen[$i]++) print $i }'
 
 tools() { bash tools/fetch-tools.sh && tools_local; }
 
-# Tools install project-local: each name tools/tools.lock pins resolves to .tools/bin first.
+# tools_local [name...]: each named tool (default: every name tools/tools.lock pins) resolves to
+# .tools/bin. A scanner stage opens with it, since a red `tools` stops no later stage + a missing
+# pin would run the host's copy.
 tools_local() {
-    local rc=0 name found
-    while read -r name; do
+    local rc=0 name found names=("$@")
+    [[ ${#names[@]} -gt 0 ]] ||
+        mapfile -t names < <(awk 'NF && $1 !~ /^#/ { print $1 }' tools/tools.lock | sort -u)
+    for name in "${names[@]}"; do
         found="$(command -v "$name" || true)"
         if [[ "$found" != "$root/.tools/bin/$name" ]]; then
             printf 'tools: %s resolves to "%s", not %s\n' "$name" "$found" "$root/.tools/bin/$name" >&2
             rc=1
         fi
-    done < <(awk 'NF && $1 !~ /^#/ { print $1 }' tools/tools.lock | sort -u)
+    done
     return $rc
 }
 
@@ -342,6 +346,7 @@ audit() {
 # History + every tracked or untracked-unignored file; live validation stays off (no network).
 secrets() {
     local rc=0
+    tools_local betterleaks || return 1
     betterleaks git --no-banner --redact . || rc=1
     git ls-files -co --exclude-standard -z | xargs -0 -r betterleaks dir --no-banner --redact || rc=1
     return $rc
@@ -349,6 +354,7 @@ secrets() {
 
 workflows() {
     local rc=0
+    tools_local zizmor actionlint || return 1
     zizmor --no-progress .github/ || rc=1
     actionlint || rc=1
     return $rc
@@ -478,6 +484,7 @@ filler() {
 # outside TOGETHER): `*.sh` + each other file whose shebang names sh or bash (`.agent/spec-lint`).
 shell() {
     local files=()
+    tools_local shellcheck || return 1
     mapfile -t files < <(
         git ls-files -co --exclude-standard -- '*.sh'
         git ls-files -co --exclude-standard -z -- ':!*.sh' | xargs -0 awk 'FNR == 1 {

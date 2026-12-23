@@ -297,19 +297,10 @@ def compile (cfg : Config) (t : Tools) (toolchain : String) (flags : Array Strin
 /-- What the page's loader names (`FvtraceWasm.Binary.requiredExports`, Emscripten spelling). -/
 def exportedFunctions : String := ",".intercalate (Binary.bridgeFunctions.map ("_" ++ ·))
 
-/-- Linker warnings the build accepts: `Init` declares the temporary-file primitives without the
-world token the runtime takes; the page never reaches them. -/
-def allowedWarnings : List String :=
-  ["function signature mismatch: lean_io_create_tempfile",
-   "function signature mismatch: lean_io_create_tempdir"]
-
-/-- Warning lines outside `allowedWarnings`, matched exactly after `warning: ` (`>>>` lines
-continue the warning above them). -/
-def unexpectedWarnings (stderr : String) : List String :=
-  (stderr.splitOn "\n").filter fun l =>
-    match l.splitOn "warning: " with
-    | [] | [_] => false
-    | _ :: rest => !allowedWarnings.contains ("warning: ".intercalate rest).trimAscii.toString
+/-- The linker's warning lines (`>>>` lines continue the warning above them); the build accepts
+none. -/
+def linkerWarnings (stderr : String) : List String :=
+  (stderr.splitOn "\n").filter fun l => (l.splitOn "warning: ").length > 1
 
 def link (cfg : Config) (t : Tools) (objs : Array FilePath) (wasm : FilePath) : IO Unit := do
   -- One argument per line, quoted for Emscripten's `shlex` reading (Windows' command line would
@@ -325,7 +316,7 @@ def link (cfg : Config) (t : Tools) (objs : Array FilePath) (wasm : FilePath) : 
         "-sSTACK_SIZE=1MB", "-sMALLOC=mimalloc", s!"-sEXPORTED_FUNCTIONS={exportedFunctions}",
         "-Wl,--gc-sections"])
       (env := t.env)
-    let extra := unexpectedWarnings out.stderr
+    let extra := linkerWarnings out.stderr
     unless extra.isEmpty do fail s!"unexpected linker warnings:\n{"\n".intercalate extra}"
     IO.FS.removeFile rsp
 

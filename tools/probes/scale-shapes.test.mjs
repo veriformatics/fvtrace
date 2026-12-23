@@ -1,5 +1,5 @@
-// Every generated shape's page opens on a board with a card for tools/scale-gui.mjs to click: the
-// GUI shows the first question, so a claim belongs to it (probe scale).
+// The GUI opens on a trace's first question, so a claim belongs to it: a page that shows a board
+// (every shape's but `invalid`) then holds a card for tools/scale-gui.mjs to click (probe scale).
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
