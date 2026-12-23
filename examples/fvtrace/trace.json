@@ -1013,7 +1013,7 @@
       "question": "Q4",
       "subject": "S",
       "level": "descriptive",
-      "text": "A page from another site, or from another server on this computer, can never read the claims that fvtrace serve shows.",
+      "text": "A page at another web address, such as another site or another server on this computer, can never read the claims that fvtrace serve shows.",
       "needs": [
         "T1"
       ],

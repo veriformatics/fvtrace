@@ -167,8 +167,8 @@ the lists for one item, add `--details ITEM`:
 To get the evaluation and the details of every item in one document, add `--complete`. On a
 large trace this document can be much larger than the trace.
 
-The exit status is 0 for success, 1 for an invalid or failing trace, and 2 for a usage or read
-error.
+The exit status is 0 for success, 1 for an invalid or failing trace, and 2 for a usage error or a
+file that fvTrace cannot read or write.
 
 ## The trace
 
@@ -235,18 +235,30 @@ A trace is one JSON file. `fvtrace schema` prints its full format. The main part
 ## Where fvTrace keeps its files
 
 fvTrace keeps its own files in its data folder: one folder for each project, with the trace, the
-project location, a cache of file digests and the replay log. The folder `serve` holds the page that sends your
-browser to `fvtrace serve`. Only you can open that folder. It writes into your project folder only where you
-point it: `--trace` at a file there, or `FVTRACE_HOME` or `skills install --dir` at a folder in
-it. The data folder is
-`FVTRACE_HOME` if you set it. Otherwise it is the data folder of your platform plus `fvtrace`:
-`~/.local/share/fvtrace` on Linux, `~/Library/Application Support/fvtrace` on macOS, and
-`%LOCALAPPDATA%\fvtrace` on Windows. The project folders are keyed by their full path. So a
-moved project gets a new folder. After you move a project, run `fvtrace init` in its new
-location. Then copy the old trace file to the path that `fvtrace path` prints. When the project
-folder itself is a link, for example `current`, its data folder is named after the link. Its trace
-stays when the link moves to another folder. The folder that the link points to keeps its own data
-folder.
+project location, a cache of file digests and the replay log. The replay log keeps the last part of
+the error output of each replay. The folder `serve` holds the page that sends your browser to
+`fvtrace serve`.
+
+The data folder is `FVTRACE_HOME` if you set it. Otherwise it is the folder `fvtrace` in the data
+folder of your platform:
+
+- Linux: `$XDG_DATA_HOME` if you set it to a full path, else `~/.local/share`
+- macOS: `~/Library/Application Support`
+- Windows: `%LOCALAPPDATA%`
+
+On Linux and macOS, fvTrace makes this folder in the platform's place so that only you can open it.
+It does not change the permissions of a folder that exists. If other people work on your computer,
+make sure that a folder in `FVTRACE_HOME` has the permissions that you want. Only you can open the
+folder `serve`.
+
+fvTrace writes into your project folder only where you point it: `--trace` at a file there, or
+`FVTRACE_HOME` or `skills install --dir` at a folder in it.
+
+The folder of a project is named after its full path. So a moved project gets a new folder. After
+you move a project, run `fvtrace init` in its new location. Then copy the old trace file to the
+path that `fvtrace path` prints. When the project folder itself is a link, for example `current`,
+its data folder is named after the link. Its trace stays when the link moves to another folder. The
+folder that the link points to keeps its own data folder.
 
 ## Sharing
 
@@ -264,10 +276,11 @@ folder.
   `fvtrace serve --trace ../trace.json`.
 - `fvtrace serve` answers on this computer only. Each run makes a new secret token, unless you
   give it one with `--token-file` (see below). Only a request that carries the token can read
-  the claims. So other users of this computer cannot read them. A program that runs as your
-  user can find the token, for example in the storage of your browser. With `--host ADDRESS`,
-  computers on your network can open the page with the link that the command prints. The page
-  is not encrypted. So use `--host` only on a network that you trust.
+  the claims from the server. So other users of this computer cannot read them there. The files in
+  the data folder have their own permissions (see above). A program that runs as your user can
+  find the token, for example in the storage of your browser. With `--host ADDRESS`, computers on
+  your network can open the page with the link that the command prints. The page is not
+  encrypted. So use `--host` only on a network that you trust.
 - To let a web server that asks for a password show the page (a proxy, for example Caddy or
   nginx), give `fvtrace serve` a token file:
 
@@ -335,8 +348,8 @@ proved:
 
 - The receipt claim ("Fully supported" means unchanged evidence) needs the file check of the
   receipts and the call of the verified HACL* SHA-256 code.
-- An overlooked direction (no other site, and no other server on this computer, can read what
-  `fvtrace serve` shows) needs the access check of the server.
+- An overlooked direction (no page at another web address, such as another site or another server
+  on this computer, can read what `fvtrace serve` shows) needs the access check of the server.
 
 Each proof fact of the self-trace also has a replay. `tools/statement.sh` builds fvTrace. It
 prints every definition that the theorem's statement uses. If one of these definitions changes
@@ -349,7 +362,8 @@ It requires the same answers, byte for byte, in Node and in Chromium. This is a 
 
 Like every analysis, the self-trace takes its instruments on trust. It does not list them for each
 claim. fvTrace trusts these parts without verifying them: the Lean kernel and compiler, the C
-compiler, the proofs of the HACL* SHA-256 code that fvTrace uses, the evidence files that you pin
+compiler, the proofs of the HACL* SHA-256 code that fvTrace uses, the short C files that connect
+fvTrace to that code and to the file system, the evidence files that you pin
 (fvTrace checks their digests, not their content), every human ruling in the trace, and the
 reading of each proved Lean statement in English. For an exported page, it also trusts
 Emscripten, the browser, and the small program in the page that connects the engine to the page.

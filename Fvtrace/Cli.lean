@@ -11,6 +11,7 @@ import Fvtrace.Json
 import Fvtrace.Lint
 import Fvtrace.Receipt
 import Fvtrace.Render
+import Fvtrace.Replace
 import Fvtrace.Replay
 import Fvtrace.Server
 import Fvtrace.Session
@@ -181,26 +182,11 @@ def helpPointer (cmd : String) : String :=
   if (commandUsage cmd).isSome then s!"To see the options, run fvtrace {cmd} --help."
   else "To see the commands, run fvtrace --help."
 
-/-- Writes `body` to `file` through a sibling temporary file, so a reader never sees half a file.
-The temporary file is created new (`O_EXCL`): an entry already at that path, a planted link
-included, is removed first and never written through. -/
-def replaceFile (file : System.FilePath) (body : String) : IO Unit := do
-  let tmp : System.FilePath := file.toString ++ ".fvtrace-tmp"
-  try IO.FS.removeFile tmp catch _ => pure ()
-  try
-    let h ← IO.FS.Handle.mk tmp .writeNew
-    h.putStr body
-    h.flush
-    IO.FS.rename tmp file
-  catch e =>
-    try IO.FS.removeFile tmp catch _ => pure ()
-    throw e
-
 /-- Writes `t` in place; a body past the decoder's limit (D-json) is refused, the file kept as it
 was, since the next read would refuse it. -/
 def writeTrace (file : System.FilePath) (t : Trace) : IO Unit := do
   match Session.traceText t with
-  | .ok body => replaceFile file body
+  | .ok body => Replace.replaceFile file body
   | .error m => throw (IO.userError s!"{m}; {file} stays as it was. Shorten its texts, or split \
       the analysis into two traces.")
 
@@ -990,7 +976,7 @@ def exportCmd (env : Store.Env) (args : List String) : IO UInt32 := do
     | .ok l => pure l
     | .error prob => return ← report prob
   if html then
-    replaceFile real (← Export.page l)
+    Replace.replaceFile real (← Export.page l)
     say s!"Wrote {real}: the claims of {tg.project}. Its what-ifs run in the browser."
     return 0
   if ← Store.pathPresent real then
@@ -1102,13 +1088,14 @@ opener started and did not fail within 3 s (it may keep running as the browser i
 def openBrowser (env : Store.Env) (opener : String) (port : UInt16) (link : String) :
     IO Bool := do
   try
+    Store.ensureHome env.home env.own
     let dir := env.home / "serve"
     IO.FS.createDirAll dir
-    IO.setAccessRights dir { user := { read := true, write := true, execution := true } }
+    IO.setAccessRights dir Store.ownerOnly
     for old in ← dir.readDir do
       try IO.FS.removeFile old.path catch _ => pure ()
     let page := dir / s!"open-{port}.html"
-    replaceFile page (redirectPage link)
+    Replace.replaceFile page (redirectPage link)
     let child ← IO.Process.spawn
       { cmd := opener, args := #[page.toString], stdin := .null, stdout := .null, stderr := .null }
     for _ in [0:30] do

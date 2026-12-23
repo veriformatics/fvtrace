@@ -24,6 +24,9 @@ structure Env where
   /-- The shell's name for `cwd` (`PWD`), kept only when absolute + naming `cwd`: a link it ends
   in keys the project (`keyOf`), since the process's own current folder is always the real path. -/
   logical : Option System.FilePath := none
+  /-- `home` = the place fvTrace chose, the platform's data folder: made for this user alone
+  (`ensureHome`). -/
+  own : Bool := false
 
 /-- `p` as given when absolute, else under `base` (`FilePath./` would append an absolute path). -/
 def absolute (base : System.FilePath) (p : String) : System.FilePath :=
@@ -40,6 +43,13 @@ def pathPresent (path : System.FilePath) : IO Bool := do
   catch e =>
     if e matches .noFileOrDirectory .. then return false
     throw e
+
+/-- `IO.FS.writeFile` leaves the last block to the handle's close, whose error nobody sees (a full
+disk cuts the file unnoticed): the flush reports it. -/
+def writeText (path : System.FilePath) (body : String) : IO Unit := do
+  let h ← IO.FS.Handle.mk path .write
+  h.putStr body
+  h.flush
 
 /-- Per user and machine: entries are keyed by absolute paths, so a roaming profile would only
 carry orphans. -/
@@ -67,7 +77,18 @@ def Env.detect : IO (Except String Env) := do
   let cwd ← IO.currentDir
   let logical ← logicalCwd cwd
   if let some h ← envVar "FVTRACE_HOME" then return .ok { home := absolute cwd h, cwd, logical }
-  return (← platformData).map fun base => { home := base / "fvtrace", cwd, logical }
+  return (← platformData).map fun base => { home := base / "fvtrace", cwd, logical, own := true }
+
+def ownerOnly : IO.FileRight := { user := { read := true, write := true, execution := true } }
+
+/-- Makes the data folder when it is absent. In the place fvTrace chose, only this user can open it
+(mode 0700, as the XDG Base Directory Specification asks): it holds every claim on record + the
+error output of failed replays. A folder that exists, or that `FVTRACE_HOME` names, keeps the mode
+the user gave it. -/
+def ensureHome (home : System.FilePath) (own : Bool) : IO Unit := do
+  if ← pathPresent home then return
+  IO.FS.createDirAll home
+  if own then IO.setAccessRights home ownerOnly
 
 /-- A 255-byte component leaves room for `-` + twelve digest digits. -/
 def entryPrefixBytes : Nat := 255 - 1 - 12
@@ -94,6 +115,8 @@ structure Target where
   key : System.FilePath := project
   /-- The project's folder in the data folder (it may not exist yet). -/
   entry : System.FilePath
+  /-- `Env.own` of its data folder. -/
+  own : Bool := false
 
 def Target.cacheFile (t : Target) : System.FilePath := t.entry / "cache.json"
 
@@ -106,9 +129,10 @@ def projectJson (project : System.FilePath) : Value := .obj [("path", .str proje
 
 /-- The project's data-folder entry, created with its `project.json` when absent. -/
 def Target.ensureEntry (t : Target) : IO Unit := do
+  if let some home := t.entry.parent then ensureHome home t.own
   IO.FS.createDirAll t.entry
   unless ← pathPresent (projectFile t.entry) do
-    IO.FS.writeFile (projectFile t.entry) (projectJson t.key).pretty
+    writeText (projectFile t.entry) (projectJson t.key).pretty
 
 /-- `dir / name` with one separator: Lean's `/` adds one after a root's own (`/` + `usr` → `//usr`),
 and a real path never holds two. -/
@@ -176,7 +200,8 @@ def resolve (env : Env) (project trace : Option String) : IO (Except String Targ
       let real ← IO.FS.realPath env.cwd
       pure (real, ← match env.logical with | some l => keyOf l | none => pure real)
   let entry := env.home / (← entryName key)
-  return .ok { trace := file.getD (entry / "trace.json"), project := root, key, entry }
+  return .ok { trace := file.getD (entry / "trace.json"), project := root, key, entry,
+               own := env.own }
 
 /-- Deletes `dir` and everything in it, removing each link itself instead of entering it (Lean
 4.35's `removeDirAll` enters a link to a folder on Windows and deletes what it points at). -/

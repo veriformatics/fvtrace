@@ -271,6 +271,7 @@ def capabilityAllowlist : List (Name × List String) :=
      ["read", "C fvtrace_sha256_new", "C fvtrace_sha256_update", "C fvtrace_sha256_finish"]),
    (`Fvtrace.Export, ["read", "write"]),
    (`Fvtrace.Receipt, ["environment", "read", "write"]),
+   (`Fvtrace.Replace, ["write", "C fvtrace_create_like"]),
    (`Fvtrace.Replay, ["process"]),
    (`Fvtrace.Server, ["network"]),
    (`Fvtrace.Session, ["read"]),

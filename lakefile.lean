@@ -102,8 +102,8 @@ lean_exe «fvtrace-trust» where
   supportInterpreter := true
 
 /-- HACL*'s verified SHA-256 (`c/hacl`, vendored by `tools/vendor-hacl.sh`, compiled verbatim)
-+ the FFI shim (`c/fvtrace_digest.c`, warnings are errors). The system C compiler builds them
-(`CC`, default `cc`): Lean's bundled clang carries no libc headers. -/
++ the FFI shims (`c/fvtrace_digest.c`, `c/fvtrace_files.c`; warnings are errors). The system C
+compiler builds them (`CC`, default `cc`): Lean's bundled clang carries no libc headers. -/
 extern_lib fvtracec pkg := do
   let cc := (← IO.getEnv "CC").getD "cc"
   let hacl := pkg.dir / "c" / "hacl"
@@ -112,10 +112,10 @@ extern_lib fvtracec pkg := do
   let common := #["-O2", "-fPIC", "-DKRML_VERIFIED_UINT128"]
   let headers ← inputDir (pkg.dir / "c") true (·.extension == some "h")
   let haclSrc ← inputTextFile (hacl / "Hacl_Hash_SHA2.c")
-  let shimSrc ← inputTextFile (pkg.dir / "c" / "fvtrace_digest.c")
   let haclO ← buildO (pkg.buildDir / "c" / "Hacl_Hash_SHA2.o")
     (haclSrc.zipWith (fun src _ => src) headers) includes common cc
-  let shimO ← buildO (pkg.buildDir / "c" / "fvtrace_digest.o")
-    (shimSrc.zipWith (fun src _ => src) headers) includes
-    (common ++ #["-Wall", "-Wextra", "-Werror"]) cc
-  buildStaticLib (pkg.staticLibDir / nameToStaticLib "fvtracec") #[haclO, shimO]
+  let shims ← #["fvtrace_digest", "fvtrace_files"].mapM fun name => do
+    let src ← inputTextFile (pkg.dir / "c" / s!"{name}.c")
+    buildO (pkg.buildDir / "c" / s!"{name}.o") (src.zipWith (fun src _ => src) headers) includes
+      (common ++ #["-Wall", "-Wextra", "-Werror"]) cc
+  buildStaticLib (pkg.staticLibDir / nameToStaticLib "fvtracec") (#[haclO] ++ shims)

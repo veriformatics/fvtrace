@@ -201,7 +201,7 @@ lean_test() { lean_pinned && lake test; }
 # The FFI-free suites interpreted, as the mutation tool runs them (an FFI call there aborts it).
 lean_pure() { lean_pinned && lake env lean --run TestPure.lean; }
 
-# Each C function that two sources name (the digest shim, the page engine bridge, the fuzz driver |
+# Each C function that two sources name (the FFI shims, the page engine bridge, the fuzz driver |
 # Lean's generated C) has one type in both: each pair compiles as one translation unit, since a
 # linker compares names alone, so a changed calling convention (Lean dropped the `IO` world
 # argument) would otherwise run as undefined behavior.
@@ -216,6 +216,7 @@ c_abi() {
         }
     done <<EOF
 c/fvtrace_digest.c $ir/Fvtrace/Digest.c FVTRACE_ABI
+c/fvtrace_files.c $ir/Fvtrace/Replace.c FVTRACE_ABI
 c/page_engine.c $ir/Fvtrace/Snapshot.c FVTRACE_ABI
 tools/fuzz/driver.c $ir/FvtraceFuzz.c FVTRACE_FUZZ_TARGET=digest
 c/page_engine.c tools/fuzz/driver.c FVTRACE_FUZZ_PAGE
@@ -351,16 +352,18 @@ js_types() {
     return $rc
 }
 
-# The FFI shim + the page engine's C bridge under clang's static analyzer, findings as errors
+# The FFI shims + the page engine's C bridge under clang's static analyzer, findings as errors
 # (HACL* itself is verified upstream and compiled verbatim; `vendor` holds it byte-equal to the
 # pinned release).
 c_analyze() {
-    local rc=0
+    local rc=0 src
     lean_pinned || return 1
     clang --analyze -Xclang -analyzer-werror -I"$(lean --print-prefix)/include" -Ic/hacl \
         -Ic/hacl/include -DKRML_VERIFIED_UINT128 c/fvtrace_digest.c -o /dev/null || rc=1
-    clang --analyze -Xclang -analyzer-werror -I"$(lean --print-prefix)/include" \
-        c/page_engine.c -o /dev/null || rc=1
+    for src in c/fvtrace_files.c c/page_engine.c; do
+        clang --analyze -Xclang -analyzer-werror -I"$(lean --print-prefix)/include" "$src" \
+            -o /dev/null || rc=1
+    done
     return $rc
 }
 

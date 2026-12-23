@@ -56,6 +56,19 @@ if [[ "$(uname -s)" == Linux ]]; then
     expect "relative XDG_DATA_HOME ignored" "$tmp/home/.local/share/fvtrace" "${p%/proj-*}"
     p="$(fv HOME="$tmp/home" "$bin" path)"
     expect "HOME/.local/share/fvtrace" "$tmp/home/.local/share/fvtrace" "${p%/proj-*}"
+    # The platform data folder is made for this user alone; a folder that exists, or that the user
+    # names, keeps its own mode. A trace that the user made private stays private when replaced.
+    mkdir -p "$tmp/xdg2/fvtrace" && chmod 755 "$tmp/xdg2/fvtrace"
+    (umask 022 && fv HOME="$tmp/home" "$bin" init &&
+        fv HOME="$tmp/home" XDG_DATA_HOME="$tmp/xdg2" "$bin" init &&
+        fv FVTRACE_HOME="$tmp/named" "$bin" init) >/dev/null
+    expect "init in three data folders rc" 0 $?
+    expect "data folder modes: made, existing, named" "700 755 755" "$(stat -c %a \
+        "$tmp/home/.local/share/fvtrace" "$tmp/xdg2/fvtrace" "$tmp/named" | paste -sd' ')"
+    chmod 600 "$(fv FVTRACE_HOME="$tmp/named" "$bin" path)"
+    fv FVTRACE_HOME="$tmp/named" "$bin" review --reviewer R >/dev/null
+    expect "review on a private trace rc" 0 $?
+    expect "a private trace stays private" 600 "$(stat -c %a "$(fv FVTRACE_HOME="$tmp/named" "$bin" path)")"
 fi
 fv "$bin" path >/dev/null 2>&1
 expect "no HOME and no FVTRACE_HOME rc" 2 $?

@@ -195,27 +195,67 @@ def skillTests : TestM Unit := do
   let (rc, _, _) ← capture (Fvtrace.Cli.run ["skills"])
   checkEq "skills: no subcommand rc" rc 2
 
-/-- `replaceFile` never writes through a link planted at its temporary path. -/
+/-- Whether a file's mode is exactly `mode` (Lean's `Metadata` carries none). -/
+def hasMode (file : System.FilePath) (mode : String) : IO Bool := do
+  let out ← IO.Process.output { cmd := "find", args := #[file.toString, "-perm", mode] }
+  return out.stdout.trimAscii.toString == file.toString
+
+/-- kernel.md ` Replay, Notice (writes): the file is replaced whole; nothing beside it changes. -/
 def writeTests : TestM Unit := do
   IO.FS.withTempDir fun dir => do
+    let entries := do return ((← dir.readDir).map (·.fileName)).qsort (· < ·)
     let victim := dir / "victim.txt"
     IO.FS.writeFile victim "keep"
+    let linked ← symlink victim (dir / "taken")
+    check "write: a link can be planted at the temporary name" linked
+    let names ← IO.mkRef ["taken", "taken", "free"]
+    let next := names.modifyGet fun ns => (ns.headD "free", ns.tail)
     let file := dir / "trace.json"
-    let linked ← symlink victim (dir / "trace.json.fvtrace-tmp")
-    check "write: a link can be planted at the temporary path" linked
-    Fvtrace.Cli.replaceFile file "new"
-    checkEq "write: a link at the temporary path is not written through"
-      (← IO.FS.readFile victim) "keep"
-    checkEq "write: the file gets the new content" (← IO.FS.readFile file) "new"
-    check "write: the file is a plain file, not the link"
-      ((← file.symlinkMetadata).type == .file)
+    Fvtrace.Replace.replaceFile file "new" next
+    checkEq "write: a taken temporary name is left alone, the next free one is used"
+      ((← IO.FS.readFile victim), (← IO.FS.readFile file), (← names.get), (← entries).toList)
+      ("keep", "new", [], ["taken", "trace.json", "victim.txt"])
+    let result ← (Fvtrace.Replace.replaceFile file "newer" (pure "taken")).toBaseIO
+    check "write: no free temporary name leaves the file as it was"
+      ((result matches .error _) && (← IO.FS.readFile file) == "new" &&
+        (← IO.FS.readFile victim) == "keep")
+    unlink (dir / "taken")
+    IO.FS.writeFile (dir / "trace.json.fvtrace-tmp") "the user's own"
+    Fvtrace.Replace.replaceFile file "second"
+    checkEq "write: a file of the user's beside it stays, no temporary file is left"
+      ((← IO.FS.readFile file), (← IO.FS.readFile (dir / "trace.json.fvtrace-tmp")),
+        (← entries).toList)
+      ("second", "the user's own", ["trace.json", "trace.json.fvtrace-tmp", "victim.txt"])
+    let long := dir / "".pushn 'n' 250
+    Fvtrace.Replace.replaceFile long "long"
+    checkEq "write: a name near the folder's limit is written" (← IO.FS.readFile long) "long"
+    let alias := dir / "alias.json"
+    let linked ← symlink file alias
+    Fvtrace.Replace.replaceFile alias "through"
+    check "write: a file named through a link is replaced, the link stays"
+      (linked && (← IO.FS.readFile file) == "through" && (← Fvtrace.Store.isLink alias))
+    unlink alias
     let blocked := dir / "blocked"
     IO.FS.createDir blocked
-    let result ← (Fvtrace.Cli.replaceFile blocked "temporary body").toBaseIO
+    let before ← entries
+    let result ← (Fvtrace.Replace.replaceFile blocked "temporary body").toBaseIO
     check "write: a failed rename keeps its destination and removes its temporary"
       ((result matches .error _) && (← blocked.isDir) && (← blocked.readDir).isEmpty &&
-        !(← (dir / "blocked.fvtrace-tmp").pathExists))
+        (← entries) == before)
       (match result with | .ok _ => "write succeeded" | .error e => toString e)
+    unless System.Platform.isWindows do
+      for (mode, rights) in [("600", ({ user := { read := true, write := true } } : IO.FileRight)),
+          ("640", { user := { read := true, write := true }, group := { read := true } }),
+          ("664", { user := { read := true, write := true },
+                    group := { read := true, write := true }, other := { read := true } })] do
+        IO.setAccessRights file rights
+        let tmp := dir / "mode-probe"
+        Fvtrace.Replace.createLike tmp file
+        let atOnce ← hasMode tmp mode
+        IO.FS.removeFile tmp
+        Fvtrace.Replace.replaceFile file mode
+        check s!"write: a file of mode {mode} keeps it, its temporary file has it too"
+          (atOnce && (← hasMode file mode) && (← IO.FS.readFile file) == mode)
 
 /-- kernel.md D-json: a trace of exactly 16 MiB is written; one byte more is refused, the file
 left as it was. Native (`cli-store` area): a 16 MiB string costs ~45 s under the interpreter. -/
