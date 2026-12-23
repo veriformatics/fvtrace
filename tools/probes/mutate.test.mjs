@@ -56,17 +56,64 @@ void test("mutation sites exclude Lean raw strings through their exact terminato
   );
 });
 
-void test("a raw prefix requires a token boundary", () => {
+void test("mutation sites are the operators, literals + names as Lean reads them", () => {
   list(
     [
-      "import Lean",
-      'syntax "regular" str : term',
-      "macro_rules | `(regular $s:str) => `($s)",
-      'def adjacent := regular"before \\" true 9 tail"',
+      "def f (n : Nat) := n+1",
+      "def g (δ : Bool) := !δ",
+      'def h := s!"{String.append "true 13" "a != b"} {2 + 0x1F}"',
+      "def p (x : Nat × Nat) := x.1 - 1",
+      "def c (a : Array Nat) := a[0]! != 1 && a.any (· < 2) || (3 : Nat) ≤ 4",
+      "set_option maxHeartbeats 1000 in",
+      "@[simp] theorem t : Bool.true = !false := rfl",
+      "def q := -1.5 -- true 9",
       "",
     ].join("\n"),
-    (out) => assert.equal(out, "mutants: 0\n"),
+    (out, file) => {
+      const found = out.replaceAll(`${file}:`, "").split("\n").slice(0, -2);
+      assert.deepEqual(found, [
+        "1 + → -",
+        "1 1 → 2",
+        "2 ! → ",
+        "3 2 → 3",
+        "3 + → -",
+        "3 0x1F → 0x20",
+        "4 - → +",
+        "4 1 → 2",
+        "5 0 → 1",
+        "5 != → ==",
+        "5 1 → 2",
+        "5 && → ||",
+        "5 < → <=",
+        "5 2 → 3",
+        "5 || → &&",
+        "5 3 → 4",
+        "5 ≤ → <",
+        "5 4 → 5",
+        "7 Bool.true → false",
+        "7 ! → ",
+        "7 false → true",
+      ]);
+    },
   );
+});
+
+void test("a file Lean cannot read is refused with Lean's message", () => {
+  const dir = mkdtempSync(join(tmpdir(), "mutation-probe-"));
+  try {
+    const file = join(dir, "Broken.lean");
+    for (const [source, message] of /** @type {const} */ ([
+      ["def a : Nat := (1 +\n", /Broken\.lean:2:0: error: unexpected end of input/],
+      ["import Missing\ndef a := 1\n", /unknown module prefix 'Missing'/],
+    ])) {
+      writeFileSync(file, source);
+      const p = spawnSync(process.execPath, [tool, file, "--list"], { encoding: "utf8" });
+      assert.equal(p.status, 2, p.stdout);
+      assert.match(p.stderr, message);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 void test("--list reads the source alone: no write, no backup", () => {
