@@ -143,10 +143,58 @@ theorem get_size_lt {α : Type} {A : Array α} {k : Nat} {x : α} (h : A[k]? = s
   · exact hk
   · rw [Array.getElem?_eq_none hk] at h; cases h
 
-/-- Pushing one link keeps the guarantees (`Forest.link`'s three branches). -/
+/-- Pushing a position keeps the guarantees once its own link + prerequisites meet them. -/
+theorem LinkInv.push {st : Array (Option Nat) × Array Bool} (h : LinkInv s st) {e : Experiment}
+    (he : s.trace.experiments[st.1.size]? = some e) {l : Option Nat} {g : Bool}
+    (hparent : ∀ r, l = some r → r < st.1.size ∧ st.2[r]? = some true ∧ g = true ∧
+      ∃ x ∈ adds s e.id, (cx).firstPos x = some r)
+    (hdeps : g = true → ∀ x ∈ adds s e.id, ∀ q, (cx).firstPos x = some q →
+      q = st.1.size ∨ ∃ r, l = some r ∧ Reaches st.1 r q) :
+    LinkInv s (st.1.push l, st.2.push g) := by
+  have hsz := h.size
+  refine ⟨by simp [hsz], ?_, ?_, ?_⟩
+  · intro k r hk
+    rw [Array.getElem?_push] at hk
+    split at hk
+    · cases hk
+      have := (hparent r rfl).1
+      omega
+    · exact h.dec k r hk
+  · intro k r hk
+    rw [Array.getElem?_push] at hk
+    split at hk
+    · rename_i hk'
+      cases hk
+      subst hk'
+      obtain ⟨hr, hgr, hg, x, hx, hxr⟩ := hparent r rfl
+      exact ⟨by rw [push_get (by omega)]; exact hgr,
+        by rw [← hsz, Array.getElem?_push_size, hg], e, he, x, hx, hxr⟩
+    · have hkl := get_size_lt hk
+      obtain ⟨h1, h2, h3⟩ := h.parent k r hk
+      have hr := h.dec k r hk
+      exact ⟨by rw [push_get (by omega)]; exact h1, by rw [push_get (by omega)]; exact h2, h3⟩
+  · intro k e' he' hg x hx q hq
+    by_cases hk : k = st.1.size
+    · subst hk
+      rw [he] at he'
+      cases he'
+      rw [← hsz, Array.getElem?_push_size] at hg
+      rcases hdeps (by simpa using hg) x hx q hq with hq' | ⟨r, hr, hreach⟩
+      · exact Or.inl hq'
+      · exact Or.inr ⟨r, by rw [hr]; simp, (reaches_push h.dec (hparent r hr).1).mpr hreach⟩
+    · have hkl : k < st.1.size := by
+        have := get_size_lt hg
+        simp only [Array.size_push] at this
+        omega
+      rw [push_get (by omega)] at hg
+      rcases h.deps k e' he' hg x hx q hq with hq' | ⟨r, hr, hreach⟩
+      · exact Or.inl hq'
+      · refine Or.inr ⟨r, by rw [push_get hkl]; exact hr, ?_⟩
+        exact (reaches_push h.dec (Nat.lt_trans (h.dec k r hr) hkl)).mpr hreach
+
+/-- Each of `Forest.link`'s three branches keeps the guarantees. -/
 theorem link_inv {st : Array (Option Nat) × Array Bool} (h : LinkInv s st) {e : Experiment}
     (he : s.trace.experiments[st.1.size]? = some e) : LinkInv s (Forest.link (cx) st e) := by
-  have hsz := h.size
   -- The positions of `e`'s declared prerequisites other than itself.
   have hdeps : ∀ x ∈ adds s e.id, ∀ q, (cx).firstPos x = some q → q ≠ st.1.size →
       q ∈ (((cx).adds e.id).filterMap (cx).firstPos).filter (· != st.1.size) := by
@@ -159,125 +207,31 @@ theorem link_inv {st : Array (Option Nat) × Array Bool} (h : LinkInv s st) {e :
   · -- A root: no prerequisite but itself.
     rename_i hnone
     rw [List.max?_eq_none_iff] at hnone
-    refine ⟨by simp [hsz], ?_, ?_, ?_⟩
-    · intro k r hk
-      rw [Array.getElem?_push] at hk
-      split at hk
-      · cases hk
-      · exact h.dec k r hk
-    · intro k r hk
-      rw [Array.getElem?_push] at hk
-      split at hk
-      · cases hk
-      · have hkl := get_size_lt hk
-        obtain ⟨h1, h2, h3⟩ := h.parent k r hk
-        have hr := h.dec k r hk
-        refine ⟨?_, ?_, h3⟩
-        · rw [push_get (by omega)]; exact h1
-        · rw [push_get (by omega)]; exact h2
-    · intro k e' he' hg x hx q hq
-      by_cases hk : k = st.1.size
-      · subst hk
-        rw [he] at he'
-        cases he'
-        refine Classical.byContradiction fun hne => ?_
-        have hq' := hdeps x hx q hq (by omega)
-        rw [hnone] at hq'
-        cases hq'
-      · have hkl : k < st.1.size := by
-          have := get_size_lt hg
-          simp only [Array.size_push] at this
-          omega
-        rw [push_get (by omega)] at hg
-        rcases h.deps k e' he' hg x hx q hq with hq' | ⟨r, hr, hreach⟩
-        · exact Or.inl hq'
-        · refine Or.inr ⟨r, by rw [push_get hkl]; exact hr, ?_⟩
-          exact (reaches_push h.dec (Nat.lt_trans (h.dec k r hr) hkl)).mpr hreach
+    refine h.push s he nofun fun _ x hx q hq => Or.inl (Classical.byContradiction fun hne => ?_)
+    have hq' := hdeps x hx q hq hne
+    rw [hnone] at hq'
+    cases hq'
   · rename_i p hp
-    have hpmem := List.max?_mem hp
     split
     · -- A forest link: the latest prerequisite, every other one on its path.
       rename_i hc
       simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
       obtain ⟨⟨hpi, hgp⟩, hall⟩ := hc
-      have hgp' : st.2[p]? = some true := by
+      refine h.push s he (fun r hr => ?_) fun _ x hx q hq => ?_
+      · cases hr
+        have hpmem := List.max?_mem hp
+        rw [List.mem_filter, List.mem_filterMap, adds_eq] at hpmem
+        obtain ⟨⟨x, hx, hxp⟩, _⟩ := hpmem
+        refine ⟨hpi, ?_, rfl, x, hx, hxp⟩
         cases hh : st.2[p]? with
         | none => rw [hh] at hgp; cases hgp
         | some b => rw [hh] at hgp; simp at hgp; rw [hgp]
-      have hdec' : Decreasing (st.1.push (some p)) := by
-        intro k r hk
-        rw [Array.getElem?_push] at hk
-        split at hk
-        · rename_i hk'
-          cases hk
-          omega
-        · exact h.dec k r hk
-      refine ⟨by simp [hsz], hdec', ?_, ?_⟩
-      · intro k r hk
-        rw [Array.getElem?_push] at hk
-        split at hk
-        · rename_i hk'
-          cases hk
-          subst hk'
-          refine ⟨by rw [push_get (by omega)]; exact hgp', by rw [← hsz, Array.getElem?_push_size],
-            e, he, ?_⟩
-          rw [List.mem_filter, List.mem_filterMap] at hpmem
-          obtain ⟨⟨x, hx, hxp⟩, _⟩ := hpmem
-          rw [adds_eq] at hx
-          exact ⟨x, hx, hxp⟩
-        · have hkl := get_size_lt hk
-          obtain ⟨h1, h2, h3⟩ := h.parent k r hk
-          have hr := h.dec k r hk
-          exact ⟨by rw [push_get (by omega)]; exact h1, by rw [push_get (by omega)]; exact h2, h3⟩
-      · intro k e' he' hg x hx q hq
-        by_cases hk : k = st.1.size
-        · subst hk
-          rw [he] at he'
-          cases he'
-          by_cases hqk : q = st.1.size
-          · exact Or.inl hqk
-          · right
-            refine ⟨p, by simp, ?_⟩
-            have hon := List.all_eq_true.mp hall q (hdeps x hx q hq hqk)
-            exact (reaches_push h.dec hpi).mpr (onPath_sound st.1 _ p q hon)
-        · have hkl : k < st.1.size := by
-            have := get_size_lt hg
-            simp only [Array.size_push] at this
-            omega
-          rw [push_get (by omega)] at hg
-          rcases h.deps k e' he' hg x hx q hq with hq' | ⟨r, hr, hreach⟩
-          · exact Or.inl hq'
-          · refine Or.inr ⟨r, by rw [push_get hkl]; exact hr, ?_⟩
-            exact (reaches_push h.dec (Nat.lt_trans (h.dec k r hr) hkl)).mpr hreach
+      · by_cases hqk : q = st.1.size
+        · exact Or.inl hqk
+        · exact Or.inr ⟨p, rfl, onPath_sound st.1 _ p q
+            (List.all_eq_true.mp hall q (hdeps x hx q hq hqk))⟩
     · -- Off the forest: no link, not good.
-      refine ⟨by simp [hsz], ?_, ?_, ?_⟩
-      · intro k r hk
-        rw [Array.getElem?_push] at hk
-        split at hk
-        · cases hk
-        · exact h.dec k r hk
-      · intro k r hk
-        rw [Array.getElem?_push] at hk
-        split at hk
-        · cases hk
-        · have hkl := get_size_lt hk
-          obtain ⟨h1, h2, h3⟩ := h.parent k r hk
-          have hr := h.dec k r hk
-          exact ⟨by rw [push_get (by omega)]; exact h1, by rw [push_get (by omega)]; exact h2, h3⟩
-      · intro k e' he' hg x hx q hq
-        by_cases hk : k = st.1.size
-        · subst hk
-          rw [← hsz, Array.getElem?_push_size] at hg
-          cases hg
-        · have hkl : k < st.1.size := by
-            have := get_size_lt hg
-            simp only [Array.size_push] at this
-            omega
-          rw [push_get (by omega)] at hg
-          rcases h.deps k e' he' hg x hx q hq with hq' | ⟨r, hr, hreach⟩
-          · exact Or.inl hq'
-          · refine Or.inr ⟨r, by rw [push_get hkl]; exact hr, ?_⟩
-            exact (reaches_push h.dec (Nat.lt_trans (h.dec k r hr) hkl)).mpr hreach
+      exact h.push s he nofun nofun
 
 theorem foldl_inv : ∀ (L : List Experiment) (st : Array (Option Nat) × Array Bool),
     LinkInv s st → (∀ j e, L[j]? = some e → s.trace.experiments[st.1.size + j]? = some e) →

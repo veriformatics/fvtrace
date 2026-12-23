@@ -141,7 +141,7 @@
           },
           {
             "path": "Fvtrace/Proofs/Engine.lean",
-            "sha256": "1fb1a0b44e7e389534a7bf2197625f9efcf760b8879bbc62582f08e6ee3a7f3f",
+            "sha256": "c0da4e06f4ab73b5b425249c4872f804019d6fc7a37540098f99caf589ba8c2d",
             "role": "proof"
           }
         ],
@@ -183,7 +183,7 @@
           },
           {
             "path": "Fvtrace/Proofs/Engine.lean",
-            "sha256": "1fb1a0b44e7e389534a7bf2197625f9efcf760b8879bbc62582f08e6ee3a7f3f",
+            "sha256": "c0da4e06f4ab73b5b425249c4872f804019d6fc7a37540098f99caf589ba8c2d",
             "role": "proof"
           }
         ],
@@ -225,7 +225,7 @@
           },
           {
             "path": "Fvtrace/Proofs/Engine.lean",
-            "sha256": "1fb1a0b44e7e389534a7bf2197625f9efcf760b8879bbc62582f08e6ee3a7f3f",
+            "sha256": "c0da4e06f4ab73b5b425249c4872f804019d6fc7a37540098f99caf589ba8c2d",
             "role": "proof"
           }
         ],
@@ -267,7 +267,7 @@
           },
           {
             "path": "Fvtrace/Proofs/Plan.lean",
-            "sha256": "9921882a6200c400d22887736ecf81c20d2215479e7eea458f12b98bc286cc95",
+            "sha256": "4dfdbd3c1e95d93ca610b26dc73cf2452e40ba07de28d6ec62c588107fde9fed",
             "role": "proof"
           }
         ],
@@ -309,7 +309,7 @@
           },
           {
             "path": "Fvtrace/Proofs/Plan.lean",
-            "sha256": "9921882a6200c400d22887736ecf81c20d2215479e7eea458f12b98bc286cc95",
+            "sha256": "4dfdbd3c1e95d93ca610b26dc73cf2452e40ba07de28d6ec62c588107fde9fed",
             "role": "proof"
           }
         ],
@@ -351,7 +351,7 @@
           },
           {
             "path": "Fvtrace/Proofs/Engine.lean",
-            "sha256": "1fb1a0b44e7e389534a7bf2197625f9efcf760b8879bbc62582f08e6ee3a7f3f",
+            "sha256": "c0da4e06f4ab73b5b425249c4872f804019d6fc7a37540098f99caf589ba8c2d",
             "role": "proof"
           }
         ],
@@ -392,7 +392,7 @@
           },
           {
             "path": "Fvtrace/Proofs/Engine.lean",
-            "sha256": "1fb1a0b44e7e389534a7bf2197625f9efcf760b8879bbc62582f08e6ee3a7f3f"
+            "sha256": "c0da4e06f4ab73b5b425249c4872f804019d6fc7a37540098f99caf589ba8c2d"
           }
         ],
         "verifier": "Lean 4.37.0 kernel; replayed by lean4lean and nanoda (tools/trust.sh)",
@@ -553,7 +553,7 @@
           },
           {
             "path": "Fvtrace/Proofs/Engine.lean",
-            "sha256": "1fb1a0b44e7e389534a7bf2197625f9efcf760b8879bbc62582f08e6ee3a7f3f"
+            "sha256": "c0da4e06f4ab73b5b425249c4872f804019d6fc7a37540098f99caf589ba8c2d"
           }
         ],
         "verifier": "Lean 4.37.0 kernel; replayed by lean4lean and nanoda (tools/trust.sh)",
@@ -585,7 +585,7 @@
           },
           {
             "path": "Fvtrace/Proofs/Engine.lean",
-            "sha256": "1fb1a0b44e7e389534a7bf2197625f9efcf760b8879bbc62582f08e6ee3a7f3f"
+            "sha256": "c0da4e06f4ab73b5b425249c4872f804019d6fc7a37540098f99caf589ba8c2d"
           }
         ],
         "verifier": "Lean 4.37.0 kernel; replayed by lean4lean and nanoda (tools/trust.sh)",
@@ -617,7 +617,7 @@
           },
           {
             "path": "Fvtrace/Proofs/Plan.lean",
-            "sha256": "9921882a6200c400d22887736ecf81c20d2215479e7eea458f12b98bc286cc95"
+            "sha256": "4dfdbd3c1e95d93ca610b26dc73cf2452e40ba07de28d6ec62c588107fde9fed"
           }
         ],
         "verifier": "Lean 4.37.0 kernel; replayed by lean4lean and nanoda (tools/trust.sh)",
@@ -649,7 +649,7 @@
           },
           {
             "path": "Fvtrace/Proofs/Engine.lean",
-            "sha256": "1fb1a0b44e7e389534a7bf2197625f9efcf760b8879bbc62582f08e6ee3a7f3f"
+            "sha256": "c0da4e06f4ab73b5b425249c4872f804019d6fc7a37540098f99caf589ba8c2d"
           }
         ],
         "verifier": "Lean 4.37.0 kernel; replayed by lean4lean and nanoda (tools/trust.sh)",
@@ -694,7 +694,7 @@
           },
           {
             "path": "Fvtrace/Proofs/Engine.lean",
-            "sha256": "1fb1a0b44e7e389534a7bf2197625f9efcf760b8879bbc62582f08e6ee3a7f3f"
+            "sha256": "c0da4e06f4ab73b5b425249c4872f804019d6fc7a37540098f99caf589ba8c2d"
           }
         ],
         "verifier": "Lean 4.37.0 kernel; replayed by lean4lean and nanoda (tools/trust.sh)",
@@ -731,16 +731,16 @@
           },
           {
             "path": "Fvtrace/Proofs/Answers.lean",
-            "sha256": "0dcc6abc9ac01aea45504a08a707d8cb7e524a961fa71bbf61983b955b6cb3cc",
+            "sha256": "2e75398af3b0127c3068b4d18c61327386388c0fd6060eb942c21b03f0095227",
             "role": "proof"
           },
           {
             "path": "Fvtrace/Proofs/Walk.lean",
-            "sha256": "becccbf9075e15fffe94eb679675c016e30917a87cac948b6db334ed9724788f"
+            "sha256": "53901c3870f41fe7d39acd0a8aa3eaedb5479c906e3e04022fe80b327d468a6c"
           },
           {
             "path": "Fvtrace/Proofs/Forest.lean",
-            "sha256": "ba6d9940f0a01da2ebc69751e6f80c06ed884c4a16bf19ff580f8acb3b7b27e1"
+            "sha256": "59413838ad41c0cde1a3cabbf8b3fc25c69445c9f3bfb194298ff04b77e083b2"
           },
           {
             "path": "Fvtrace/Proofs/Closure.lean",
@@ -881,15 +881,15 @@
           },
           {
             "path": "Fvtrace/Proofs/Answers.lean",
-            "sha256": "0dcc6abc9ac01aea45504a08a707d8cb7e524a961fa71bbf61983b955b6cb3cc"
+            "sha256": "2e75398af3b0127c3068b4d18c61327386388c0fd6060eb942c21b03f0095227"
           },
           {
             "path": "Fvtrace/Proofs/Walk.lean",
-            "sha256": "becccbf9075e15fffe94eb679675c016e30917a87cac948b6db334ed9724788f"
+            "sha256": "53901c3870f41fe7d39acd0a8aa3eaedb5479c906e3e04022fe80b327d468a6c"
           },
           {
             "path": "Fvtrace/Proofs/Forest.lean",
-            "sha256": "ba6d9940f0a01da2ebc69751e6f80c06ed884c4a16bf19ff580f8acb3b7b27e1"
+            "sha256": "59413838ad41c0cde1a3cabbf8b3fc25c69445c9f3bfb194298ff04b77e083b2"
           },
           {
             "path": "Fvtrace/Proofs/Closure.lean",

@@ -563,22 +563,13 @@ theorem pruning (hwf : WellFormed s.trace) {c : Claim} (hc : c ∈ s.trace.claim
     List.contains_iff_mem.mp (List.mem_filter.mp hx).2
   have hle : ∀ k, ((s.applySuccess (pruned s c q)).eff1 k).strength ≤
       ((s.applySuccess q).eff1 k).strength := applySuccess_mono s hsub
-  have hneeds : ∀ n ∈ c.needsAll, s.trace.factSubject? n = some c.subject := by
-    intro n hn
-    have ⟨_, _, hneedsR, hentR, _⟩ := hwf.2.1.1 c hc
-    have hres : n ∈ s.trace.factIds := by
-      simp only [Claim.needsAll, List.mem_append, Option.mem_toList] at hn
-      rcases hn with hn | hn
-      · exact hneedsR n hn
-      · exact hentR n hn
-    obtain ⟨sub, hsub⟩ := factSubject?_of_mem hres
-    rw [hsub, hwf.2.2.1.1 c hc n hn sub hsub]
   have hcov : ∀ n ∈ c.needsAll, ∀ id ∈ q, ∀ e, s.trace.experiment? id = some e →
       ∀ st, (n, st) ∈ e.success → (s.eff1 n).strength < str st → id ∈ pruned s c q := by
     intro n hn id hid e he st hst hlt
     have ⟨hem, heid⟩ := experiment?_mem he
     have hsubj : e.subject = c.subject :=
-      ((hwf.2.2.1).2.1 e hem (n, st) (List.mem_append_left _ hst) c.subject (hneeds n hn)).symm
+      ((hwf.2.2.1).2.1 e hem (n, st) (List.mem_append_left _ hst) c.subject
+        (need_subject hwf hc hn)).symm
     have hrel : e ∈ s.relevant c := by
       unfold Scenario.relevant
       refine List.mem_filter.mpr ⟨hem, ?_⟩

@@ -73,10 +73,6 @@ theorem topOf_absent {P : List (String × Status)} {k : String} (h : k ∉ P.map
 /-- `b` as a count. -/
 abbrev one (b : Bool) : Nat := if b then 1 else 0
 
-theorem countP_map_pair (l : List String) (g : String → Status) (p : String × Status → Bool) :
-    (l.map fun k => (k, g k)).countP p = l.countP fun k => p (k, g k) := by
-  rw [List.countP_map]; rfl
-
 theorem countP_single {α : Type} (p : α → Bool) (a : α) : [a].countP p = one (p a) := by
   simp [List.countP_cons, one]
 
@@ -88,7 +84,7 @@ theorem countP_mergedOf_snoc (P : List (String × Status)) (k' : String) (st : S
         (mergedOf P).countP p - one (p (k', topOf P k')) + one (p (k', (topOf P k').stronger st))
       else (mergedOf P).countP p + one (p (k', Status.assumed.stronger st)) := by
   unfold mergedOf
-  rw [countP_map_pair, countP_map_pair, List.map_append, List.eraseDups_append]
+  rw [countP_pairs, countP_pairs, List.map_append, List.eraseDups_append]
   have hnd := eraseDups_nodup (P.map (·.1))
   by_cases hk : k' ∈ P.map (·.1)
   · rw [ite_eq_left hk]
@@ -679,59 +675,11 @@ theorem step_after :
 
 end Step
 
-/-! ## A delta's counts + active exclusions, on any core of its scenario -/
+/-! ## A delta's touched subjects, on any core of its scenario -/
 
 section DeltaCounts
 
 variable (S : Scenario) (extra : Overrides)
-
-/-- `Delta.counts` = the counts recomputed after the what-if (any core of the scenario). -/
-theorem delta_counts {k : Core} (hk : CoreSpec S k) (c : Claim) (base : Counts)
-    (times : String → Nat)
-    (hbase : base = Counts.of S.eff S.restsOn c.needsAll)
-    (htimes : ∀ d ∈ (deltaOf S extra).changed, times d = c.needsAll.count d) :
-    Delta.counts (cxOf S) k (deltaOf S extra) c.needsAll c.needsAll.length base times =
-      Counts.of (afterOf S extra).eff (afterOf S extra).restsOn c.needsAll := by
-  unfold Delta.counts
-  rw [hbase, ← hk.eff, ← restsOn_core S hk]
-  have hocc := occurrences_perm c.needsAll (deltaOf S extra).changed (changed_nodup S extra)
-    times htimes (deltaOf S extra).isChanged (isChanged_iff S extra)
-  have hcount : (deltaOf S extra).changedCount = (deltaOf S extra).changed.length := rfl
-  rw [hcount, patch_eq _ _ _ _ c.needsAll _ (deltaOf S extra).isChanged hocc]
-  · rw [delta_eff, delta_restsOn]
-  · intro x _ hm
-    have : x ∉ (deltaOf S extra).changed := fun h => by
-      simp [(isChanged_iff S extra x).mpr h] at hm
-    rw [hk.eff, delta_eff, eff_off_changed S extra this]
-  · intro x _ hm
-    have : x ∉ (deltaOf S extra).changed := fun h => by
-      simp [(isChanged_iff S extra x).mpr h] at hm
-    rw [restsOn_core S hk, delta_restsOn]
-    unfold Scenario.restsOn
-    rw [eff_off_changed S extra this]
-    rfl
-
-/-- A subject no touched exclusion lies on keeps its active count. -/
-theorem activeCount_off {sub : String}
-    (h : sub ∉ (S.trace.exclusions.filter fun x => decide (Moved extra x)).map (·.subject)) :
-    ((afterOf S extra).conflicts sub).length = (S.conflicts sub).length := by
-  rw [← delta_activeCount]
-  show (coreOf S).activeCount sub -
-      ((Shifts.of ((deltaOf S extra).touched.filterMap ((cxOf S).exclusions[·]?)) (coreOf S).active
-        (activeWith S (deltaOf S extra).eff1)).at sub).1 +
-      ((Shifts.of ((deltaOf S extra).touched.filterMap ((cxOf S).exclusions[·]?)) (coreOf S).active
-        (activeWith S (deltaOf S extra).eff1)).at sub).2 = _
-  rw [shifts_at, delta_excls, activeCount_eq]
-  have h0 : ∀ q : Exclusion → Bool,
-      ((S.trace.exclusions.filter fun x => decide (Moved extra x)).countP
-        fun x => x.subject == sub && q x) = 0 := by
-    intro q
-    rw [List.countP_eq_zero]
-    intro x hx hq
-    simp only [Bool.and_eq_true, beq_iff_eq] at hq
-    exact h (List.mem_map.mpr ⟨x, hx, hq.1⟩)
-  rw [h0, h0]
-  omega
 
 /-- The touched subjects as `Node.step` lists them. -/
 theorem touchedSubjects_mem {k : Core} (hk : CoreSpec S k) (sub : String) :
@@ -781,6 +729,12 @@ theorem foldSet_on : ∀ (xs : List β) (t : PTree (Option α)), Complete t d �
 
 end Sets
 
+theorem claimPos_lt (s : Scenario) {q : Nat} (hq : q < s.trace.claims.length) :
+    q < 2 ^ claimDepth s := by
+  have := lt_depthFor (cxOf s).claims.size
+  simp only [cxOf, ctx_claims, List.size_toArray] at this
+  exact Nat.lt_trans hq this
+
 /-- The counts a step writes: at each re-tallied claim's position, its new counts. -/
 theorem foldCounts_get (s : Scenario) (p : Claim × Nat → Bool) (R : Claim × Nat → Recount)
     (hR : ∀ x, (R x).pos = x.2) (t : PTree (Option Counts)) (hc : Complete t (claimDepth s))
@@ -788,11 +742,7 @@ theorem foldCounts_get (s : Scenario) (p : Claim × Nat → Bool) (R : Claim × 
     (((s.trace.claims.zipIdx.filter p).map R).foldl (fun t r => t.set r.pos (some r.counts))
       t).get q =
       if p (s.trace.claims[q], q) then some (R (s.trace.claims[q], q)).counts else t.get q := by
-  have hltC : ∀ q, q < s.trace.claims.length → q < 2 ^ claimDepth s := by
-    intro q hq
-    have := lt_depthFor (cxOf s).claims.size
-    simp only [cxOf, ctx_claims, List.size_toArray] at this
-    exact Nat.lt_trans hq this
+  have hltC : ∀ q, q < s.trace.claims.length → q < 2 ^ claimDepth s := fun _ => claimPos_lt s
   have hlt : ∀ r ∈ (s.trace.claims.zipIdx.filter p).map R, r.pos < 2 ^ claimDepth s := by
     intro r hr
     obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hr
@@ -1046,11 +996,7 @@ theorem step_repr (attached : List Nat) :
     fun _ _ _ ha hb => subjectPos_inj s ha hb
   have hltU : ∀ a u, subjectPos s a = some u → u < 2 ^ subjectDepth s :=
     fun _ _ h => subjectPos_lt s h
-  have hltC : ∀ q, q < s.trace.claims.length → q < 2 ^ claimDepth s := by
-    intro q hq
-    have := lt_depthFor (cxOf s).claims.size
-    simp only [cxOf, ctx_claims, List.size_toArray] at this
-    exact Nat.lt_trans hq this
+  have hltC : ∀ q, q < s.trace.claims.length → q < 2 ^ claimDepth s := fun _ => claimPos_lt s
   -- The scenario after the step's overrides answers as the child's.
   have hA1 := h1
   have hAeff := eff_congr
@@ -1302,17 +1248,20 @@ theorem pathUp_increasing (A : Array (Option Nat)) (hdec : Decreasing A) :
 
 local notation "fo" => Forest.build (cxOf s)
 
+/-- WF-ids: an earlier experiment has another id. -/
+theorem earlier_id_ne (hnd : (s.trace.experiments.map (·.id)).Nodup) {i j : Nat}
+    (hi : i < s.trace.experiments.length) (hj : j < i) :
+    (s.trace.experiments[j]'(Nat.lt_trans hj hi)).id ≠ s.trace.experiments[i].id := by
+  intro h
+  have := hnd.eq_of_getElem_eq (by simpa using Nat.lt_trans hj hi) (by simpa using hi)
+    (by simpa using h)
+  omega
+
 theorem firstPos_self (hnd : (s.trace.experiments.map (·.id)).Nodup) {i : Nat}
     (hi : i < s.trace.experiments.length) :
     (cxOf s).firstPos s.trace.experiments[i].id = some i := by
   rw [Fvtrace.Proofs.Closure.firstPos_eq, List.findIdx?_eq_some_iff_getElem]
-  refine ⟨hi, by simp, fun j hj => ?_⟩
-  have hjn : j < s.trace.experiments.length := Nat.lt_trans hj hi
-  have : s.trace.experiments[j].id ≠ s.trace.experiments[i].id := by
-    intro h
-    have := hnd.eq_of_getElem_eq (by simpa using hjn) (by simpa using hi) (by simpa using h)
-    omega
-  simpa using this
+  exact ⟨hi, by simp, fun j hj => by simpa using earlier_id_ne s hnd hi hj⟩
 
 theorem good_lt {i : Nat} (hg : (fo).good[i]? = some true) : i < s.trace.experiments.length := by
   have hinv := (build_inv s).1
@@ -1658,13 +1607,7 @@ theorem experiment?_self (hnd : (s.trace.experiments.map (·.id)).Nodup) {i : Na
     s.trace.experiment? s.trace.experiments[i].id = some s.trace.experiments[i] := by
   unfold Trace.experiment?
   rw [List.find?_eq_some_iff_getElem]
-  refine ⟨by simp, i, hi, rfl, fun j hj => ?_⟩
-  have hjn : j < s.trace.experiments.length := Nat.lt_trans hj hi
-  have : s.trace.experiments[j].id ≠ s.trace.experiments[i].id := by
-    intro h
-    have := hnd.eq_of_getElem_eq (by simpa using hjn) (by simpa using hi) (by simpa using h)
-    omega
-  simpa using this
+  exact ⟨by simp, i, hi, rfl, fun j hj => by simpa using earlier_id_ne s hnd hi hj⟩
 
 /-- The plans an answer fold writes keep every entry a correct summary. -/
 theorem plans_fold : ∀ (xs : List (Nat × State)) (ps : Array (Option PlanSummary)),

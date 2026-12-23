@@ -378,8 +378,15 @@ theorem eff1_eq : (coreOf s).eff1 = s.eff1 := by
   rw [override_eq, ctx_L]
   rfl
 
-theorem derive_eq (id : String) : derive (cxOf s) s s.eff1 id = s.derivations id := by
-  unfold derive Scenario.derivations
+/-- `derive` on any `eff1` = the witnesses `Scenario.derivations` collects with that `eff1`. -/
+theorem derive_gen (e1 : String → EStatus) (id : String) :
+    derive (cxOf s) s e1 id = s.trace.exclusions.filterMap fun x =>
+      if (s.exclusionEff x).verified && !(e1 id).asserted then
+        if x.between.1 == id && (e1 x.between.2).verified then some (x.id, x.between.2)
+        else if x.between.2 == id && (e1 x.between.1).verified then some (x.id, x.between.1)
+        else none
+      else none := by
+  unfold derive
   rw [exclAt_group, ← List.filterMap_filterMap]
   show (((s.trace.exclusions.zipIdx.filter fun x => decide (id ∈ endpoints x.1)).map
     (·.2)).filterMap (s.trace.exclusions.toArray[·]?)).filterMap _ = _
@@ -391,10 +398,13 @@ theorem derive_eq (id : String) : derive (cxOf s) s s.eff1 id = s.derivations id
   · by_cases h2 : x.1.between.2 = id
     · exact Or.inr h2
     · exfalso
-      have e1 : (x.1.between.1 == id) = false := by simpa using h1
-      have e2 : (x.1.between.2 == id) = false := by simpa using h2
+      have e1' : (x.1.between.1 == id) = false := by simpa using h1
+      have e2' : (x.1.between.2 == id) = false := by simpa using h2
       revert hsome
-      split <;> simp [e1, e2]
+      split <;> simp [e1', e2']
+
+theorem derive_eq (id : String) : derive (cxOf s) s s.eff1 id = s.derivations id :=
+  derive_gen s s.eff1 id
 
 theorem effAt_eq (id : String) :
     (if (derive (cxOf s) s (coreOf s).eff1 id).isEmpty then (coreOf s).eff1 id else .violated) =
@@ -606,31 +616,6 @@ variable (s : Scenario) (extra : Overrides)
 
 abbrev deltaOf : Delta := Delta.build (cxOf s) s (coreOf s) extra
 abbrev afterOf : Scenario := s.withOverrides extra
-
-/-- `derive` on any `eff1` = the witnesses `Scenario.derivations` collects with that `eff1`. -/
-theorem derive_gen (e1 : String → EStatus) (id : String) :
-    derive (cxOf s) s e1 id = s.trace.exclusions.filterMap fun x =>
-      if (s.exclusionEff x).verified && !(e1 id).asserted then
-        if x.between.1 == id && (e1 x.between.2).verified then some (x.id, x.between.2)
-        else if x.between.2 == id && (e1 x.between.1).verified then some (x.id, x.between.1)
-        else none
-      else none := by
-  unfold derive
-  rw [exclAt_group, ← List.filterMap_filterMap]
-  show (((s.trace.exclusions.zipIdx.filter fun x => decide (id ∈ endpoints x.1)).map
-    (·.2)).filterMap (s.trace.exclusions.toArray[·]?)).filterMap _ = _
-  rw [read_positions, filterMap_positions]
-  intro x _ hsome
-  simp only [decide_eq_true_eq, mem_endpoints]
-  by_cases h1 : x.1.between.1 = id
-  · exact Or.inl h1
-  · by_cases h2 : x.1.between.2 = id
-    · exact Or.inr h2
-    · exfalso
-      have e1' : (x.1.between.1 == id) = false := by simpa using h1
-      have e2' : (x.1.between.2 == id) = false := by simpa using h2
-      revert hsome
-      split <;> simp [e1', e2']
 
 theorem derive_after (id : String) :
     derive (cxOf s) s (afterOf s extra).eff1 id = (afterOf s extra).derivations id := by
@@ -897,37 +882,6 @@ theorem isChanged_iff (j : String) :
   simp only [List.map_id'] at this
   rw [this, List.contains_iff_mem]
 
-/-- The claim's final state under the what-if, from its base counts patched over the changed
-needs = the scenario's under the what-if. -/
-theorem delta_final (c : Claim) (base : Counts) (times : String → Nat) (incompat : Bool)
-    (hbase : base = Counts.of s.eff s.restsOn c.needsAll)
-    (htimes : ∀ d ∈ (deltaOf s extra).changed, times d = c.needsAll.count d)
-    (hinc : incompat = !(s.incompatible c).isEmpty) :
-    Delta.final (cxOf s) (coreOf s) (deltaOf s extra) c.needsAll c.needsAll.length base times
-      incompat c.subject = (afterOf s extra).final c := by
-  unfold Delta.final Delta.counts Scenario.final
-  rw [delta_valid]
-  split
-  · rw [hbase, ← eff_eq, ← restsOn_eq]
-    have hocc := occurrences_perm c.needsAll (deltaOf s extra).changed (changed_nodup s extra)
-      times htimes (deltaOf s extra).isChanged (isChanged_iff s extra)
-    have hcount : (deltaOf s extra).changedCount = (deltaOf s extra).changed.length := rfl
-    rw [hcount, patch_eq _ _ _ _ c.needsAll _ (deltaOf s extra).isChanged hocc]
-    · rw [delta_eff, delta_restsOn, counts_state, hinc, ← incompatible_after s extra]
-      rfl
-    · intro x _ hm
-      have : x ∉ (deltaOf s extra).changed := fun h => by
-        simp [(isChanged_iff s extra x).mpr h] at hm
-      rw [eff_eq, delta_eff, eff_off_changed s extra this]
-    · intro x _ hm
-      have : x ∉ (deltaOf s extra).changed := fun h => by
-        simp [(isChanged_iff s extra x).mpr h] at hm
-      rw [restsOn_eq, delta_restsOn]
-      unfold Scenario.restsOn
-      rw [eff_off_changed s extra this]
-      rfl
-  · rfl
-
 /-- What `Delta.build` + `Delta.final` read of a base core: a core answering as the scenario on
 these four (a forest node's overlays over the base, `kernel.md` P-forest) gives the same delta. -/
 structure CoreSpec (s : Scenario) (k : Core) : Prop where
@@ -952,6 +906,49 @@ theorem restsOn_core {k : Core} (hk : CoreSpec s k) :
   funext id
   unfold Core.restsOn Scenario.restsOn
   rw [hk.eff, mustVerify_eq]
+
+theorem coreOf_spec : CoreSpec s (coreOf s) :=
+  ⟨eff1_eq s, eff_eq s, active_eq s, activeCount_eq s⟩
+
+/-- `Delta.counts` = the counts recomputed after the what-if (any core of the scenario). -/
+theorem delta_counts {k : Core} (hk : CoreSpec s k) (c : Claim) (base : Counts)
+    (times : String → Nat)
+    (hbase : base = Counts.of s.eff s.restsOn c.needsAll)
+    (htimes : ∀ d ∈ (deltaOf s extra).changed, times d = c.needsAll.count d) :
+    Delta.counts (cxOf s) k (deltaOf s extra) c.needsAll c.needsAll.length base times =
+      Counts.of (afterOf s extra).eff (afterOf s extra).restsOn c.needsAll := by
+  unfold Delta.counts
+  rw [hbase, ← hk.eff, ← restsOn_core s hk]
+  have hocc := occurrences_perm c.needsAll (deltaOf s extra).changed (changed_nodup s extra)
+    times htimes (deltaOf s extra).isChanged (isChanged_iff s extra)
+  have hcount : (deltaOf s extra).changedCount = (deltaOf s extra).changed.length := rfl
+  have hoff : ∀ x, (deltaOf s extra).isChanged x = false → (afterOf s extra).eff x = s.eff x :=
+    fun x hm => eff_off_changed s extra fun h => by simp [(isChanged_iff s extra x).mpr h] at hm
+  rw [hcount, patch_eq _ _ _ _ c.needsAll _ (deltaOf s extra).isChanged hocc]
+  · rw [delta_eff, delta_restsOn]
+  · intro x _ hm
+    rw [hk.eff, delta_eff, hoff x hm]
+  · intro x _ hm
+    rw [restsOn_core s hk, delta_restsOn]
+    unfold Scenario.restsOn
+    rw [hoff x hm]
+    rfl
+
+/-- The claim's final state under the what-if, from its base counts patched over the changed
+needs = the scenario's under the what-if. -/
+theorem delta_final (c : Claim) (base : Counts) (times : String → Nat) (incompat : Bool)
+    (hbase : base = Counts.of s.eff s.restsOn c.needsAll)
+    (htimes : ∀ d ∈ (deltaOf s extra).changed, times d = c.needsAll.count d)
+    (hinc : incompat = !(s.incompatible c).isEmpty) :
+    Delta.final (cxOf s) (coreOf s) (deltaOf s extra) c.needsAll c.needsAll.length base times
+      incompat c.subject = (afterOf s extra).final c := by
+  unfold Delta.final Scenario.final
+  rw [delta_valid]
+  split
+  · rw [delta_counts s extra (coreOf_spec s) c base times hbase htimes, counts_state, hinc,
+      ← incompatible_after s extra]
+    rfl
+  · rfl
 
 /-- `Delta.build` reads its scenario through receipt bindings alone (`exclusionEff`). -/
 theorem delta_scenario (o : Overrides) (k : Core) :
@@ -1098,15 +1095,16 @@ theorem touched_subjects :
       (s.trace.exclusions.filter fun x => decide (Moved extra x)).map (·.subject) := by
   rw [← List.map_filterMap, delta_excls]
 
-theorem valid_unchanged {sub : String}
+/-- A subject no touched exclusion lies on keeps its active count. -/
+theorem activeCount_off {sub : String}
     (h : sub ∉ (s.trace.exclusions.filter fun x => decide (Moved extra x)).map (·.subject)) :
-    (afterOf s extra).valid sub = s.valid sub := by
-  rw [← delta_valid]
-  show ((coreOf s).activeCount sub -
+    ((afterOf s extra).conflicts sub).length = (s.conflicts sub).length := by
+  rw [← delta_activeCount]
+  show (coreOf s).activeCount sub -
       ((Shifts.of ((deltaOf s extra).touched.filterMap ((cxOf s).exclusions[·]?)) (coreOf s).active
         (activeWith s (deltaOf s extra).eff1)).at sub).1 +
       ((Shifts.of ((deltaOf s extra).touched.filterMap ((cxOf s).exclusions[·]?)) (coreOf s).active
-        (activeWith s (deltaOf s extra).eff1)).at sub).2 == 0) = _
+        (activeWith s (deltaOf s extra).eff1)).at sub).2 = _
   rw [shifts_at, delta_excls, activeCount_eq]
   have h0 : ∀ q : Exclusion → Bool,
       ((s.trace.exclusions.filter fun x => decide (Moved extra x)).countP
@@ -1117,8 +1115,14 @@ theorem valid_unchanged {sub : String}
     simp only [Bool.and_eq_true, beq_iff_eq] at hq
     exact h (List.mem_map.mpr ⟨x, hx, hq.1⟩)
   rw [h0, h0]
+  omega
+
+theorem valid_unchanged {sub : String}
+    (h : sub ∉ (s.trace.exclusions.filter fun x => decide (Moved extra x)).map (·.subject)) :
+    (afterOf s extra).valid sub = s.valid sub := by
   unfold Scenario.valid
-  cases s.conflicts sub <;> simp
+  rw [Bool.eq_iff_iff, List.isEmpty_iff_length_eq_zero, List.isEmpty_iff_length_eq_zero,
+    activeCount_off s extra h]
 
 theorem final_unchanged (c : Claim) (hn : ∀ d ∈ c.needsAll, d ∉ (deltaOf s extra).changed)
     (hv : (afterOf s extra).valid c.subject = s.valid c.subject) :
@@ -1417,31 +1421,21 @@ theorem node_optimistic (c : Claim) (ids : List String) :
   have hocc := occurrences_perm c.needsAll δ.keys hkeys _ (fun d _ => count_ofKeys _ d) δ.isKey
     (isKey_iff s (s.raised ids))
   have hkc : δ.keyCount = δ.keys.length := rfl
+  have hoff : ∀ x, δ.isKey x = false → (coreOf s).eff1 x = δ.eff1 x := by
+    intro x hm
+    have hx : x ∉ (s.raised ids).map (·.1) := fun hx => by
+      have := (isKey_iff s (s.raised ids) x).mpr (by
+        rw [delta_keys]; exact List.mem_eraseDups.mpr hx)
+      rw [hm] at this; cases this
+    rw [eff1_eq, show δ.eff1 = (afterOf s (s.raised ids)).eff1 from delta_eff1 s _,
+      eff1_off_keys s _ hx]
   rw [hkc, patch_eq _ _ _ _ c.needsAll _ δ.isKey hocc]
   · rw [counts_state, incompatible_eq, delta_eff1]
     simp only [rests1, mustVerify_eq]
     rfl
+  · exact fun x _ hm => hoff x hm
   · intro x _ hm
-    have hx : x ∉ (s.raised ids).map (·.1) := by
-      intro hx
-      have : x ∈ δ.keys := by
-        show x ∈ (deltaOf s (s.raised ids)).keys
-        rw [delta_keys]; exact List.mem_eraseDups.mpr hx
-      have h2 : δ.isKey x = true := (isKey_iff s (s.raised ids) x).mpr this
-      rw [hm] at h2; cases h2
-    rw [eff1_eq, show δ.eff1 = (afterOf s (s.raised ids)).eff1 from delta_eff1 s _,
-      eff1_off_keys s _ hx]
-  · intro x _ hm
-    have hx : x ∉ (s.raised ids).map (·.1) := by
-      intro hx
-      have : x ∈ δ.keys := by
-        show x ∈ (deltaOf s (s.raised ids)).keys
-        rw [delta_keys]; exact List.mem_eraseDups.mpr hx
-      have h2 : δ.isKey x = true := (isKey_iff s (s.raised ids) x).mpr this
-      rw [hm] at h2; cases h2
-    simp only [rests1]
-    rw [eff1_eq, show δ.eff1 = (afterOf s (s.raised ids)).eff1 from delta_eff1 s _,
-      eff1_off_keys s _ hx]
+    simp only [rests1, hoff x hm]
 
 theorem mem_successEntries (k : String) (p : Nat) (st : Status) :
     (k, p, st) ∈ successEntries s.trace ↔

@@ -1,4 +1,5 @@
 import Fvtrace.Spec.Engine
+import Fvtrace.Proofs.Check
 
 /-! Proofs of the engine claims in `Fvtrace.Spec.Engine`. -/
 
@@ -471,22 +472,22 @@ theorem valid_agree (hwf : WellFormed t)
   · have hne : (x.subject == T) = false := by simp [hs]
     simp [hne]
 
+/-- WF-refs + WF-subject: every need of a claim is a fact on its subject. -/
+theorem need_subject (hwf : WellFormed t) {c : Claim} (hc : c ∈ t.claims) {n : String}
+    (hn : n ∈ c.needsAll) : t.factSubject? n = some c.subject := by
+  have ⟨_, _, hneedsR, hentR, _⟩ := hwf.2.1.1 c hc
+  have hres : n ∈ t.factIds := by
+    simp only [Claim.needsAll, List.mem_append, Option.mem_toList] at hn
+    exact hn.elim (hneedsR n) (hentR n)
+  obtain ⟨sub, hsub⟩ := factSubject?_of_mem hres
+  rw [hsub, hwf.2.2.1.1 c hc n hn sub hsub]
+
 end Isolation
 
 theorem subjectIsolation : Spec.SubjectIsolation := by
   intro t current o₁ o₂ c hwf hc hagree
-  have hneeds : ∀ n ∈ c.needsAll, t.factSubject? n = some c.subject := by
-    intro n hn
-    have ⟨_, _, hneedsR, hentR, _⟩ := hwf.2.1.1 c hc
-    have hres : n ∈ t.factIds := by
-      simp only [Claim.needsAll, List.mem_append, Option.mem_toList] at hn
-      rcases hn with hn | hn
-      · exact hneedsR n hn
-      · exact hentR n hn
-    obtain ⟨sub, hsub⟩ := factSubject?_of_mem hres
-    rw [hsub, hwf.2.2.1.1 c hc n hn sub hsub]
   have hn : ∀ n ∈ c.needsAll, (s₁ t current o₁).eff n = (s₁ t current o₂).eff n :=
-    fun n hn => eff_agree hwf hagree (hneeds n hn)
+    fun n hn => eff_agree hwf hagree (need_subject hwf hc hn)
   have heff : c.needsAll.map (s₁ t current o₁).eff = c.needsAll.map (s₁ t current o₂).eff :=
     List.map_congr_left hn
   have hrest :
@@ -696,14 +697,10 @@ theorem workExact : Spec.WorkExact := by
       Bool.and_eq_true]
     exact ⟨f, ⟨hf, hcl, by simpa [List.isEmpty_iff] using hg⟩, rfl⟩
   · intro hwf
-    have hids : s.trace.factIds.Nodup := by
-      have h := hwf.1
-      unfold IdsUnique Trace.allIds at h
-      exact (List.nodup_append.mp (List.nodup_append.mp (List.nodup_append.mp
-        (List.nodup_append.mp h).1).1).1).2.1
     unfold Scenario.work
     rw [(List.Perm.map _ (List.mergeSort_perm _ _)).nodup_iff, List.map_map]
-    exact List.Pairwise.sublist (List.Sublist.map _ List.filter_sublist) hids
+    exact List.Pairwise.sublist (List.Sublist.map _ List.filter_sublist)
+      (Check.factIds_nodup _ hwf.1)
   · unfold Scenario.work
     have := List.pairwise_mergeSort (le := fun a b => !Scenario.workBefore b a)
       (fun a b c hab hbc => by
