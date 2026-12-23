@@ -1422,98 +1422,63 @@ theorem summary_single {c : Claim} {r : Experiment} (hv : s.valid c.subject = tr
 
 local notation "fo" => Forest.build (cxOf s)
 
-/-- Each claim position the walk attaches to a forest position has a consistent subject and that
-experiment as its one relevant one. -/
-theorem attachments_spec :
-    ∀ r q, q ∈ ((attachments (cxOf s) (coreOf s) fo (memoOf s))[r]?).getD [] →
-      ∃ hq : q < s.trace.claims.length, ∃ hr : r < s.trace.experiments.length,
-        s.valid s.trace.claims[q].subject = true ∧
-          s.relevant s.trace.claims[q] = [s.trace.experiments[r]] ∧ (fo).good[r]? = some true := by
+/-- A claim position the walk attaches to a forest position names it as its one relevant
+experiment. -/
+theorem attachments_mem (cx : Ctx) (F : Forest) (rel : Array Relevance) :
+    ∀ r q, q ∈ ((attachments cx F rel)[r]?).getD [] →
+      rel[q]? = some (Relevance.one r) ∧ F.good[r]? = some true := by
   unfold attachments
-  rw [cxOf, ctx_claims, List.foldl_toArray]
-  -- The positions attached so far: each below the claims processed, each with the property.
-  have key : ∀ (l : List Claim) (acc : Array (List Nat) × Nat),
-      (∀ j c, l[j]? = some c → s.trace.claims[acc.2 + j]? = some c) →
-      (∀ r q, q ∈ (acc.1[r]?).getD [] → ∃ hq : q < s.trace.claims.length,
-        ∃ hr : r < s.trace.experiments.length, s.valid s.trace.claims[q].subject = true ∧
-          s.relevant s.trace.claims[q] = [s.trace.experiments[r]] ∧ (fo).good[r]? = some true) →
-      ∀ r q, q ∈ ((l.foldl (fun acc c =>
-          (match (memoOf s)[acc.2]? with
-            | some m =>
-              if (coreOf s).valid c.subject then
-                match relevantPositions (cxOf s) (coreOf s) m.needs c.subject with
-                | [r] => if (fo).good[r]?.getD false then acc.1.modify r (acc.2 :: ·) else acc.1
-                | _ => acc.1
-              else acc.1
-            | none => acc.1, acc.2 + 1)) acc).1[r]?).getD [] →
-        ∃ hq : q < s.trace.claims.length, ∃ hr : r < s.trace.experiments.length,
-          s.valid s.trace.claims[q].subject = true ∧
-            s.relevant s.trace.claims[q] = [s.trace.experiments[r]] ∧
-              (fo).good[r]? = some true := by
+  rw [← Array.foldl_toList]
+  -- The positions attached so far, each with the property.
+  have key : ∀ (l : List Relevance) (acc : Array (List Nat) × Nat),
+      (∀ j x, l[j]? = some x → rel[acc.2 + j]? = some x) →
+      (∀ r q, q ∈ (acc.1[r]?).getD [] → rel[q]? = some (Relevance.one r) ∧ F.good[r]? = some true) →
+      ∀ r q, q ∈ ((l.foldl (fun acc x =>
+          ((match x with
+            | Relevance.one r =>
+              if F.good[r]?.getD false then acc.1.modify r (acc.2 :: ·) else acc.1
+            | _ => acc.1), acc.2 + 1)) acc).1[r]?).getD [] →
+        rel[q]? = some (Relevance.one r) ∧ F.good[r]? = some true := by
     intro l
     induction l with
     | nil => intro acc _ h; simpa using h
-    | cons c l ih =>
+    | cons x l ih =>
       intro acc hl hacc
       rw [List.foldl_cons]
       apply ih
-      · intro j c' hj
-        have := hl (j + 1) c' (by simpa using hj)
+      · intro j y hj
+        have := hl (j + 1) y (by simpa using hj)
         rw [show acc.2 + 1 + j = acc.2 + (j + 1) by omega]
         exact this
-      · have hc : s.trace.claims[acc.2]? = some c := by simpa using hl 0 c rfl
-        have hq0 : acc.2 < s.trace.claims.length := by
-          rcases Nat.lt_or_ge acc.2 s.trace.claims.length with h | h
-          · exact h
-          · rw [List.getElem?_eq_none h] at hc; cases hc
-        have hc' : s.trace.claims[acc.2] = c := by
-          rw [List.getElem?_eq_getElem hq0] at hc; exact Option.some.inj hc
+      · have hx : rel[acc.2]? = some x := by simpa using hl 0 x rfl
         intro r q hq
-        simp only [memoOf, cxOf, ctx_claims, List.getElem?_toArray, Array.getElem?_map,
-          List.getElem?_eq_getElem hq0, Option.map_some] at hq
+        dsimp only at hq
         split at hq
-        · rename_i hv
+        · rename_i r0
           split at hq
-          · rename_i r0 hrel
-            split at hq
-            · rename_i hg
-              rw [Array.getElem?_modify] at hq
-              by_cases hrr : r0 = r
-              · subst hrr
-                rw [ite_eq_left rfl] at hq
-                cases hacc' : acc.1[r0]? with
-                | none => rw [hacc'] at hq; simp at hq
-                | some old =>
-                  rw [hacc'] at hq
-                  simp only [Option.map_some, Option.getD_some, List.mem_cons] at hq
-                  rcases hq with rfl | hq
-                  · -- the claim just attached
-                    have hrv : s.valid c.subject = true := by rw [valid_eq] at hv; exact hv
-                    have hg' : (fo).good[r0]? = some true := by
-                      cases hh : (fo).good[r0]? with
-                      | none => rw [hh] at hg; cases hg
-                      | some b => rw [hh] at hg; simp at hg; rw [hg]
-                    have hrn : r0 < s.trace.experiments.length := good_lt s hg'
-                    refine ⟨hq0, hrn, by rw [hc']; exact hrv, ?_, hg'⟩
-                    rw [hc']
-                    have h1 := relPos_eq s c
-                    have h2 := relevant_read s c
-                    rw [show (ClaimMemo.of (cxOf s) s (coreOf s) s.trace.claims[acc.2]).needs =
-                      c.needsAll by rw [hc']; rfl] at hrel
-                    unfold relevantPositions at hrel
-                    rw [hrel] at h1
-                    rw [← h1] at h2
-                    rw [← h2]
-                    simp [cxOf, ctx_experiments, List.getElem?_eq_getElem hrn]
-                  · exact hacc r0 q (by rw [hacc']; exact hq)
-              · rw [ite_eq_right hrr] at hq
-                exact hacc r q hq
-            · exact hacc r q hq
+          · rename_i hg
+            rw [Array.getElem?_modify] at hq
+            by_cases hrr : r0 = r
+            · subst hrr
+              rw [ite_eq_left rfl] at hq
+              cases hacc' : acc.1[r0]? with
+              | none => rw [hacc'] at hq; simp at hq
+              | some old =>
+                rw [hacc'] at hq
+                simp only [Option.map_some, Option.getD_some, List.mem_cons] at hq
+                rcases hq with rfl | hq
+                · refine ⟨hx, ?_⟩
+                  cases hh : F.good[r0]? with
+                  | none => rw [hh] at hg; cases hg
+                  | some b => rw [hh] at hg; simp at hg; rw [hg]
+                · exact hacc r0 q (by rw [hacc']; exact hq)
+            · rw [ite_eq_right hrr] at hq
+              exact hacc r q hq
           · exact hacc r q hq
         · exact hacc r q hq
   intro r q hq
-  exact key s.trace.claims (Array.replicate (cxOf s).experiments.size [], 0)
-    (fun j c h => by simpa using h)
+  exact key rel.toList (Array.replicate cx.experiments.size [], 0)
+    (fun j x h => by simpa using h)
     (fun r q h => by
       simp only [Array.getElem?_replicate] at h
       split at h <;> simp at h) r q hq
@@ -1560,93 +1525,100 @@ theorem positions_length (c : Claim) :
     have hpn := List.mem_range.mp (List.mem_filter.mp hp).1
     simp [cxOf, ctx_experiments, List.getElem?_eq_getElem hpn, hpn]
 
+theorem relevances_get (q : Nat) :
+    (relevances (cxOf s) (coreOf s) (memoOf s))[q]? =
+      (s.trace.claims[q]?).map fun c =>
+        relevanceOf (cxOf s) (coreOf s) c.needsAll c.subject := by
+  unfold relevances
+  rw [Array.getElem?_zipWith]
+  simp only [memoOf, cxOf, ctx_claims, List.getElem?_toArray, Array.getElem?_map]
+  cases s.trace.claims[q]? <;> rfl
+
+/-- A claim with one relevant experiment: its subject is consistent, that experiment = the
+position's. -/
+theorem relevance_one {q r : Nat}
+    (h : (relevances (cxOf s) (coreOf s) (memoOf s))[q]? = some (Relevance.one r)) :
+    ∃ hq : q < s.trace.claims.length, s.valid s.trace.claims[q].subject = true ∧
+      relevantPositions (cxOf s) (coreOf s) s.trace.claims[q].needsAll
+        s.trace.claims[q].subject = [r] := by
+  rw [relevances_get] at h
+  rcases Nat.lt_or_ge q s.trace.claims.length with hq | hq
+  · refine ⟨hq, ?_⟩
+    rw [List.getElem?_eq_getElem hq, Option.map_some, Option.some.injEq] at h
+    unfold relevanceOf at h
+    split at h
+    · rename_i hv
+      refine ⟨by rw [← valid_eq]; exact hv, ?_⟩
+      split at h
+      · cases h
+      · rename_i r' hr
+        cases h
+        exact hr
+      · split at h <;> cases h
+    · cases h
+  · rw [List.getElem?_eq_none hq] at h; cases h
+
+/-- Each claim position the walk attaches to a forest position has a consistent subject and that
+experiment as its one relevant one. -/
+theorem attachments_spec :
+    ∀ r q, q ∈ ((attachments (cxOf s) (Forest.build (cxOf s))
+        (relevances (cxOf s) (coreOf s) (memoOf s)))[r]?).getD [] →
+      ∃ hq : q < s.trace.claims.length, ∃ hr : r < s.trace.experiments.length,
+        s.valid s.trace.claims[q].subject = true ∧
+          s.relevant s.trace.claims[q] = [s.trace.experiments[r]] := by
+  intro r q hq
+  obtain ⟨hrel, hg⟩ := attachments_mem _ _ _ r q hq
+  obtain ⟨hql, hv, hpos⟩ := relevance_one s hrel
+  have hr := good_lt s hg
+  refine ⟨hql, hr, hv, ?_⟩
+  rw [← relevant_of_positions, hpos]
+  simp [cxOf, ctx_experiments, List.getElem?_eq_getElem hr]
+
 /-- Every summary `presummaries` fills = the plan's. -/
 theorem presummaries_spec :
-    ∀ q sm, (presummaries (cxOf s) (coreOf s) (memoOf s))[q]? = some (some sm) →
+    ∀ q sm, (presummaries (relevances (cxOf s) (coreOf s) (memoOf s)))[q]? = some (some sm) →
       ∃ hq : q < s.trace.claims.length, sm = (s.plan s.trace.claims[q]).summary := by
-  unfold presummaries
-  rw [cxOf, ctx_claims, List.foldl_toArray]
-  have key : ∀ (l : List Claim) (acc : Array (Option PlanSummary) × Nat),
-      acc.1.size = acc.2 →
-      (∀ j c, l[j]? = some c → s.trace.claims[acc.2 + j]? = some c) →
-      (∀ q sm, acc.1[q]? = some (some sm) →
-        ∃ hq : q < s.trace.claims.length, sm = (s.plan s.trace.claims[q]).summary) →
-      ∀ q sm, (l.foldl (fun acc c =>
-          (acc.1.push (match (memoOf s)[acc.2]? with
-            | some m =>
-              if !(coreOf s).valid c.subject then some .inconsistent
-              else match relevantPositions (cxOf s) (coreOf s) m.needs c.subject with
-                | [] => some .noImprovement
-                | rel => if rel.length > maxRelevant then some .tooLarge else none
-            | none => none), acc.2 + 1)) acc).1[q]? = some (some sm) →
-        ∃ hq : q < s.trace.claims.length, sm = (s.plan s.trace.claims[q]).summary := by
-    intro l
-    induction l with
-    | nil => intro acc _ _ h; simpa using h
-    | cons c l ih =>
-      intro acc hsz hl hacc
-      rw [List.foldl_cons]
-      have hc : s.trace.claims[acc.2]? = some c := by simpa using hl 0 c rfl
-      have hq0 : acc.2 < s.trace.claims.length := by
-        rcases Nat.lt_or_ge acc.2 s.trace.claims.length with h | h
-        · exact h
-        · rw [List.getElem?_eq_none h] at hc; cases hc
-      have hc' : s.trace.claims[acc.2] = c := by
-        rw [List.getElem?_eq_getElem hq0] at hc; exact Option.some.inj hc
-      apply ih
-      · simp [hsz]
-      · intro j c' hj
-        have := hl (j + 1) c' (by simpa using hj)
-        rw [show acc.2 + 1 + j = acc.2 + (j + 1) by omega]
-        exact this
-      · intro q sm hq
-        rw [Array.getElem?_push] at hq
-        split at hq
-        · rename_i hqs
-          rw [hsz] at hqs
-          subst hqs
-          refine ⟨hq0, ?_⟩
-          rw [hc']
-          simp only [memoOf, cxOf, ctx_claims, List.getElem?_toArray, Array.getElem?_map,
-            List.getElem?_eq_getElem hq0, Option.map_some, Option.some.injEq] at hq
-          rw [show (ClaimMemo.of (Ctx.build s.trace) s (coreOf s) s.trace.claims[acc.2]).needs =
-            c.needsAll by rw [hc']; rfl] at hq
-          by_cases hv : (coreOf s).valid c.subject = true
-          · rw [hv] at hq
-            simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hq
-            have hsv : s.valid c.subject = true := by rw [← valid_eq]; exact hv
-            cases hrp : relevantPositions (cxOf s) (coreOf s) c.needsAll c.subject with
-            | nil =>
-              rw [hrp] at hq
-              simp only [Option.some.injEq] at hq
-              subst hq
-              have : s.relevant c = [] := by
-                rw [← relevant_of_positions s c, hrp]; rfl
-              exact (summary_none s hsv this).symm
-            | cons r rs =>
-              rw [hrp] at hq
-              dsimp only at hq
-              split at hq
-              · rename_i hlen
-                simp only [Option.some.injEq] at hq
-                subst hq
-                unfold Scenario.plan
-                rw [hsv]
-                simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-                rw [ite_eq_left (by rw [← positions_length s c, hrp]; exact hlen)]
-                rfl
-              · cases hq
-          · simp only [Bool.not_eq_true] at hv
-            rw [hv] at hq
-            simp only [Bool.not_false, ↓reduceIte, Option.some.injEq] at hq
-            subst hq
-            have hsv : s.valid c.subject = false := by rw [← valid_eq]; exact hv
+  intro q sm h
+  unfold presummaries at h
+  rw [Array.getElem?_map, relevances_get] at h
+  rcases Nat.lt_or_ge q s.trace.claims.length with hq | hq
+  · refine ⟨hq, ?_⟩
+    rw [List.getElem?_eq_getElem hq] at h
+    simp only [Option.map_some, Option.some.injEq] at h
+    unfold relevanceOf at h
+    generalize s.trace.claims[q] = c at h ⊢
+    by_cases hv : (coreOf s).valid c.subject = true
+    · have hsv : s.valid c.subject = true := by rw [← valid_eq]; exact hv
+      rw [ite_eq_left hv] at h
+      cases hrp : relevantPositions (cxOf s) (coreOf s) c.needsAll c.subject with
+      | nil =>
+        rw [hrp] at h
+        cases h
+        exact (summary_none s hsv (by rw [← relevant_of_positions s c, hrp]; rfl)).symm
+      | cons r rs =>
+        rw [hrp] at h
+        cases rs with
+        | nil => cases h
+        | cons r' rs =>
+          dsimp only at h
+          by_cases hlen : (r :: r' :: rs).length > maxRelevant
+          · rw [ite_eq_left hlen] at h
+            cases h
             unfold Scenario.plan
             rw [hsv]
+            simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+            rw [ite_eq_left (by rw [← positions_length s c, hrp]; exact hlen)]
             rfl
-        · exact hacc q sm hq
-  exact key s.trace.claims (#[], 0) rfl (fun j c h => by simpa using h)
-    (fun q sm h => by simp at h)
+          · rw [ite_eq_right hlen] at h
+            cases h
+    · rw [ite_eq_right hv] at h
+      cases h
+      have hsv : s.valid c.subject = false := by
+        rw [← valid_eq]; simpa using hv
+      unfold Scenario.plan
+      rw [hsv]
+      rfl
+  · rw [List.getElem?_eq_none hq] at h; cases h
 
 end Pre
 
@@ -1665,7 +1637,8 @@ abbrev envOf : WalkEnv :=
     failureMoves
     dense := (cxOf s).dense
     attached := if (cxOf s).dense then
-        attachments (cxOf s) (coreOf s) (Forest.build (cxOf s)) (memoOf s) else #[]
+        attachments (cxOf s) (Forest.build (cxOf s))
+          (relevances (cxOf s) (coreOf s) (memoOf s)) else #[]
     hasChild := (Forest.build (cxOf s)).hasChild }
 
 local notation "fo" => Forest.build (cxOf s)
@@ -1791,8 +1764,8 @@ theorem walkStep_inv (hfb : fallback = rowRefOf s)
     have hcl' : s.closure [e.id] = L ++ [e.id] := by
       have := hcl; simp only [hei] at this; exact this
     have hrep := step_repr hd hn he' ((if (cxOf s).dense then
-      attachments (cxOf s) (coreOf s) (Forest.build (cxOf s)) (memoOf s)
-        else #[])[acc.2.1.size]?.getD [])
+      attachments (cxOf s) (Forest.build (cxOf s))
+        (relevances (cxOf s) (coreOf s) (memoOf s)) else #[])[acc.2.1.size]?.getD [])
     rw [← hcl'] at hrep
     refine ⟨⟨by simp [h.size], ?_, ?_, ?_⟩, by simp⟩
     · -- rows: the old ones, then this position's from its node
@@ -1836,7 +1809,7 @@ theorem walkStep_inv (hfb : fallback = rowRefOf s)
       · intro x hx
         obtain ⟨hxa, hxq, hxs⟩ := step_answers hd hn he' _ x hx
         rw [ite_eq_left hd] at hxa
-        obtain ⟨hq, hrn, hv, hr, _⟩ := attachments_spec s _ _ hxa
+        obtain ⟨hq, hrn, hv, hr⟩ := attachments_spec s _ _ hxa
         refine ⟨hxq, ?_⟩
         rw [summary_single s hv hr, hxs, hei, hcl']
       · exact h.plan
@@ -1885,15 +1858,16 @@ theorem walk_eq (hfb : fallback = rowRefOf s)
       ∀ q sm, (walk (cxOf s) s (coreOf s) (memoOf s) (fo) fallback failureMoves).2[q]? =
         some (some sm) → ∃ hq : q < s.trace.claims.length,
           sm = (s.plan s.trace.claims[q]).summary := by
-  have h0 : WalkInv s ((#[], #[], presummaries (cxOf s) (coreOf s) (memoOf s)) : WalkState) :=
+  have h0 : WalkInv s
+      ((#[], #[], presummaries (relevances (cxOf s) (coreOf s) (memoOf s))) : WalkState) :=
     ⟨rfl, fun _ hj => by simp at hj, fun _ _ h => by simp at h, presummaries_spec s⟩
   have hfold := walkFold_inv s fallback failureMoves hfb hfm s.trace.experiments _ h0
     (fun j e h => by simpa using h)
   have hw : walk (cxOf s) s (coreOf s) (memoOf s) (fo) fallback failureMoves =
       (((cxOf s).experiments.foldl (walkStep (envOf s fallback failureMoves))
-        (#[], #[], presummaries (cxOf s) (coreOf s) (memoOf s))).2.1,
+        (#[], #[], presummaries (relevances (cxOf s) (coreOf s) (memoOf s)))).2.1,
        ((cxOf s).experiments.foldl (walkStep (envOf s fallback failureMoves))
-        (#[], #[], presummaries (cxOf s) (coreOf s) (memoOf s))).2.2) := rfl
+        (#[], #[], presummaries (relevances (cxOf s) (coreOf s) (memoOf s)))).2.2) := rfl
   rw [hw]
   dsimp only
   rw [cxOf, ctx_experiments, List.foldl_toArray]

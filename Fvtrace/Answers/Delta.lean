@@ -82,17 +82,21 @@ def needingBoth (gates : Index String) (needCount : Index (String × Nat)) (a b 
 
 def Ctx.build (t : Trace) : Ctx :=
   let entries := successEntries t
-  let gates := Index.build compare (t.claims.zipIdx.flatMap fun (c, p) => c.needsAll.map (·, p))
+  let ids := Lookups.ById.of t
+  let needs := t.claims.zipIdx.map fun (c, p) => (c.needsAll, p)
+  let gates := Index.build compare (needs.flatMap fun (ns, p) => ns.map (·, p))
   let needCount := Index.build compare
-    (t.claims.zipIdx.flatMap fun (c, p) => c.needsAll.map fun n => ((n, p), p))
-  { L := Lookups.fast t
-    facts := t.facts.toArray
-    subjects := t.subjects.toArray
-    claims := t.claims.toArray
-    experiments := t.experiments.toArray
+    (needs.flatMap fun (ns, p) => ns.map fun n => ((n, p), p))
+  { L := Lookups.fastFrom t ids
+    facts := ids.facts.get
+    subjects := ids.subjects.get
+    claims := ids.claims.get
+    experiments := ids.experiments.get
     exclusions := t.exclusions.toArray
-    factIx := Index.ofKeys compare (t.facts.map (·.id))
-    subjectIx := Index.ofKeys compare (t.subjects.map (·.id))
+    factIx := ids.factIx.get
+    subjectIx := ids.subjectIx.get
+    claimIx := ids.claimIx.get
+    experimentIx := ids.experimentIx.get
     exclAt := Index.build compare (t.exclusions.zipIdx.flatMap fun (x, p) =>
       (endpoints x).map (·, p))
     exclSubject := Index.ofKeys compare (t.exclusions.map (·.subject))
@@ -101,8 +105,6 @@ def Ctx.build (t : Trace) : Ctx :=
     claimSubject := Index.ofKeys compare (t.claims.map (·.subject))
     entries := (entries.map (·.2)).toArray
     touches := Index.ofKeys compare (entries.map (·.1))
-    experimentIx := Index.ofKeys compare (t.experiments.map (·.id))
-    claimIx := Index.ofKeys compare (t.claims.map (·.id))
     resultIx := Index.ofKeys compare ((t.facts.filter (·.kind == .result)).map (·.id))
     bothNeeded := Index.build compare (t.exclusions.zipIdx.flatMap fun (x, i) =>
       (needingBoth gates needCount x.between.1 x.between.2).map (·, i)) }
@@ -153,6 +155,12 @@ def derive (cx : Ctx) (s : Scenario) (eff1 : String → EStatus) (id : String) :
 def activeWith (s : Scenario) (eff1 : String → EStatus) (x : Exclusion) : Bool :=
   (s.exclusionEff x).asserted && (eff1 x.between.1).asserted && (eff1 x.between.2).asserted
 
+/-- A subject's member of `arr` (one per declared subject, in order), `other` for any other id. -/
+def ofSubject {α : Type} (cx : Ctx) (arr : Array α) (other : String → α) (sub : String) : α :=
+  match cx.subjectIx.first? (cmp := compare) sub with
+  | some p => arr[p]?.getD (other sub)
+  | none => other sub
+
 def Core.build (cx : Ctx) (s : Scenario) : Core :=
   let ovArr := s.overrides.toArray
   let ovIx := Index.ofKeys compare (s.overrides.map (·.1))
@@ -168,17 +176,17 @@ def Core.build (cx : Ctx) (s : Scenario) : Core :=
   let onSubject := fun sub =>
     ((cx.exclSubject.group (cmp := compare) sub).filterMap (cx.exclusions[·]?)).filter fun x =>
       x.subject == sub && activeWith s eff1 x
-  let conflictsArr := cx.subjects.map fun sub => (onSubject sub.id).map (·.id)
-  let conflicts := fun sub => match cx.subjectIx.first? (cmp := compare) sub with
-    | some p => conflictsArr[p]?.getD ((onSubject sub).map (·.id))
-    | none => (onSubject sub).map (·.id)
+  let conflictsOn := fun sub => (onSubject sub).map (·.id)
+  let conflictsArr := cx.subjects.map fun sub => conflictsOn sub.id
+  -- Counted once per subject: a forest node asks for the count at every claim it re-tallies.
+  let countsArr := conflictsArr.map (·.length)
   { override?, eff1, derivations := derive cx s eff1
     eff := fun id => match cx.factIx.first? (cmp := compare) id with
       | some p => effArr[p]?.getD (effAt id)
       | none => effAt id
     active := activeWith s eff1
-    conflicts
-    activeCount := fun sub => (conflicts sub).length }
+    conflicts := ofSubject cx conflictsArr conflictsOn
+    activeCount := ofSubject cx countsArr fun sub => (conflictsOn sub).length }
 
 namespace Core
 

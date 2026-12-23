@@ -317,7 +317,7 @@ theorem cmp_beq_comm (x y : String) : (compare y x == .eq) = (x == y) := by
 @[simp] theorem thunk_get_mk {α : Type} (f : Unit → α) : (Thunk.mk f).get = f () := rfl
 
 theorem fast_eq_reference (t : Trace) : Lookups.fast t = Lookups.reference t := by
-  simp only [Lookups.fast, Lookups.reference, thunk_get_mk]
+  simp only [Lookups.fast, Lookups.fastFrom, Lookups.ById.of, Lookups.reference, thunk_get_mk]
   congr 1
   · funext id; exact find?_map t.facts (·.id) id
   · funext id

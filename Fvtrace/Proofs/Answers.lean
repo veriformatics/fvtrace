@@ -213,10 +213,26 @@ theorem exclFirst_group (n : String) :
       (t.exclusions.zipIdx.filter fun x => x.1.between.1 == n).map (·.2) :=
   group_map t.exclusions (·.between.1) n
 
+/-- `Ctx.build` reads each claim's needs once for both indexes: the same pairs. -/
+theorem ctx_gates : (Ctx.build t).gates =
+    Index.build compare (t.claims.zipIdx.flatMap fun x => x.1.needsAll.map (·, x.2)) := by
+  show Index.build compare ((t.claims.zipIdx.map fun x => (x.1.needsAll, x.2)).flatMap
+    fun x => x.1.map (·, x.2)) = _
+  rw [List.flatMap_map]
+
+theorem ctx_needCount : (Ctx.build t).needCount =
+    Index.build compare (t.claims.zipIdx.flatMap fun x =>
+      x.1.needsAll.map fun n => ((n, x.2), x.2)) := by
+  show Index.build compare ((t.claims.zipIdx.map fun x => (x.1.needsAll, x.2)).flatMap
+    fun x => x.1.map fun n => ((n, x.2), x.2)) = _
+  rw [List.flatMap_map]
+
 theorem gatePositions_eq (id : String) :
     (Ctx.build t).gatePositions id =
-      (t.claims.zipIdx.filter fun x => decide (id ∈ x.1.needsAll)).map (·.2) :=
-  group_multi t.claims (·.needsAll) id
+      (t.claims.zipIdx.filter fun x => decide (id ∈ x.1.needsAll)).map (·.2) := by
+  unfold Ctx.gatePositions
+  rw [ctx_gates]
+  exact group_multi t.claims (·.needsAll) id
 
 theorem claimSubject_group (sub : String) :
     (Ctx.build t).claimSubject.group (cmp := compare) sub =
@@ -265,9 +281,7 @@ theorem sum_at {α : Type} (f : α → Nat) (p : Nat) :
 theorem needCount_count (b : String) (p : Nat) :
     (Ctx.build t).needCount.count (cmp := compare) (b, p) =
       ((t.claims[p]?).map fun c => c.needsAll.count b).getD 0 := by
-  show (Index.build compare (t.claims.zipIdx.flatMap fun x =>
-      x.1.needsAll.map fun n => ((n, x.2), x.2))).count (cmp := compare) (b, p) = _
-  rw [count_build, ← List.countP_eq_length_filter, List.countP_flatMap]
+  rw [ctx_needCount, count_build, ← List.countP_eq_length_filter, List.countP_flatMap]
   have : ∀ x : Claim × Nat, (x.1.needsAll.map fun n => ((n, x.2), x.2)).countP (Is compare (b, p)) =
       if x.2 == p then x.1.needsAll.count b else 0 := by
     intro x
@@ -452,9 +466,24 @@ theorem valid_eq : Core.valid (coreOf s) = s.valid := by
   unfold Core.valid Scenario.valid
   rw [conflicts_eq]
 
+theorem ofSubject_map {α β : Type} (cx : Ctx) (f : α → β) (arr : Array α) (other : String → α)
+    (sub : String) :
+    ofSubject cx (arr.map f) (fun x => f (other x)) sub = f (ofSubject cx arr other sub) := by
+  unfold ofSubject
+  split
+  · rename_i p _
+    rw [Array.getElem?_map]
+    cases arr[p]? <;> rfl
+  · rfl
+
+-- `ofSubject` stays folded, so both sides unfold to it.
+attribute [local irreducible] ofSubject in
+theorem activeCount_conflicts (sub : String) :
+    (coreOf s).activeCount sub = ((coreOf s).conflicts sub).length :=
+  ofSubject_map _ List.length _ _ sub
+
 theorem activeCount_eq (sub : String) : (coreOf s).activeCount sub = (s.conflicts sub).length := by
-  show ((coreOf s).conflicts sub).length = _
-  rw [conflicts_eq]
+  rw [activeCount_conflicts, conflicts_eq]
 
 theorem mustVerify_eq : (cxOf s).mustVerify = s.mustVerify := by
   funext id
@@ -1114,9 +1143,7 @@ theorem final_unchanged (c : Claim) (hn : ∀ d ∈ c.needsAll, d ∉ (deltaOf s
 theorem mem_gatesGroup (d : String) (p : Nat) :
     p ∈ (cxOf s).gates.group (cmp := compare) d ↔
       ∃ h : p < s.trace.claims.length, d ∈ s.trace.claims[p].needsAll := by
-  show p ∈ (Index.build compare (s.trace.claims.zipIdx.flatMap fun x =>
-    x.1.needsAll.map (·, x.2))).group (cmp := compare) d ↔ _
-  rw [group_build]
+  rw [cxOf, ctx_gates, group_build]
   simp only [List.mem_map, List.mem_filter, List.mem_flatMap, is_iff]
   constructor
   · rintro ⟨y, ⟨⟨x, hx, ⟨n, hn, rfl⟩⟩, hk⟩, rfl⟩

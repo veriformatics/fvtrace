@@ -262,34 +262,45 @@ def Node.step (cx : Ctx) (s : Scenario) (core : Core) (memo : Array ClaimMemo) (
         cnt := moved.foldl (fun t r => t.set r.pos (some r.counts)) nd.cnt
         lights, clears, lowers, bad := merge.2, contingent } }
 
-/-- The claim positions whose plan a forest position answers: subject consistent, that position
-their one relevant experiment. -/
-def attachments (cx : Ctx) (core : Core) (fo : Forest) (memo : Array ClaimMemo) :
-    Array (List Nat) :=
-  (cx.claims.foldl (init := (Array.replicate cx.experiments.size ([] : List Nat), 0)) fun acc c =>
+/-- What a claim's relevant experiments leave to decide. -/
+inductive Relevance where
+  /-- Its plan summary without a search: an inconsistent subject, no relevant experiment, or more
+  than a search takes. -/
+  | decided (sm : PlanSummary)
+  /-- Its one relevant experiment's position, its subject consistent. -/
+  | one (r : Nat)
+  | several
+
+def relevanceOf (cx : Ctx) (core : Core) (needs : List String) (subject : String) : Relevance :=
+  if core.valid subject then
+    match relevantPositions cx core needs subject with
+    | [] => .decided .noImprovement
+    | [r] => .one r
+    | rel => if rel.length > maxRelevant then .decided .tooLarge else .several
+  else .decided .inconsistent
+
+/-- Each claim's relevance by position, read once (kept without the positions: over every claim they
+add up to the claims × their relevant experiments). -/
+def relevances (cx : Ctx) (core : Core) (memo : Array ClaimMemo) : Array Relevance :=
+  Array.zipWith (fun c m => relevanceOf cx core m.needs c.subject) cx.claims memo
+
+/-- The claim positions whose plan a forest position answers: that position their one relevant
+experiment. -/
+def attachments (cx : Ctx) (fo : Forest) (rel : Array Relevance) : Array (List Nat) :=
+  (rel.foldl (init := (Array.replicate cx.experiments.size ([] : List Nat), 0)) fun acc x =>
+    -- Read before the array is taken: a later read of `acc` keeps the pair alive, and `modify` then
+    -- copies the array at every step.
     let q := acc.2
-    let next := match memo[q]? with
-      | some m =>
-        if core.valid c.subject then
-          match relevantPositions cx core m.needs c.subject with
-          | [r] => if fo.good[r]?.getD false then acc.1.modify r (q :: ·) else acc.1
-          | _ => acc.1
-        else acc.1
-      | none => acc.1
+    let next := match x with
+      | .one r => if fo.good[r]?.getD false then acc.1.modify r (q :: ·) else acc.1
+      | _ => acc.1
     (next, q + 1)).1
 
-/-- The plan summaries no search decides, by claim position: an inconsistent subject, more relevant
-experiments than a search takes, or none at all. -/
-def presummaries (cx : Ctx) (core : Core) (memo : Array ClaimMemo) : Array (Option PlanSummary) :=
-  (cx.claims.foldl (init := ((#[] : Array (Option PlanSummary)), 0)) fun acc c =>
-    let q := acc.2
-    (acc.1.push (match memo[q]? with
-      | some m =>
-        if !core.valid c.subject then some .inconsistent
-        else match relevantPositions cx core m.needs c.subject with
-          | [] => some .noImprovement
-          | rel => if rel.length > maxRelevant then some .tooLarge else none
-      | none => none), q + 1)).1
+/-- The plan summaries no search decides, by claim position. -/
+def presummaries (rel : Array Relevance) : Array (Option PlanSummary) :=
+  rel.map fun
+    | .decided sm => some sm
+    | _ => none
 
 /-- Positions with a child on the forest (their state is kept for it). -/
 def Forest.hasChild (fo : Forest) : Array Bool :=
@@ -345,10 +356,11 @@ def walk (cx : Ctx) (s : Scenario) (core : Core) (memo : Array ClaimMemo) (fo : 
     (fallback : Experiment → ExperimentRow) (failureMoves : Experiment → List Scenario.Move) :
     Array ExperimentRow × Array (Option PlanSummary) :=
   let dense := cx.dense
+  let rel := relevances cx core memo
   let w : WalkEnv := { cx, s, core, memo, fo, fallback, failureMoves, dense
-                       attached := if dense then attachments cx core fo memo else #[]
+                       attached := if dense then attachments cx fo rel else #[]
                        hasChild := fo.hasChild }
-  let st := cx.experiments.foldl (walkStep w) (#[], #[], presummaries cx core memo)
+  let st := cx.experiments.foldl (walkStep w) (#[], #[], presummaries rel)
   (st.2.1, st.2.2)
 
 end Fvtrace.Answers

@@ -1,5 +1,6 @@
 import Fvtrace
 import Tests.Harness
+import Tests.Scale
 
 namespace Tests.Cli
 open Tests
@@ -396,12 +397,38 @@ def groupTests : TestM Unit := do
       experiments := [groupCreator "EP" "P" "P1R", groupCreator "ET" "T" "T1R"] }
   checkEq "cli groups: the trace is well-formed" (Fvtrace.Check.violations t).length 0
   let ix := Fvtrace.Index.ofKeys compare (t.subjects.map (·.id))
-  let got := (Fvtrace.Cli.prospectiveGroups t (ix.first? (cmp := compare)) t.claims).map
-    fun (sub, cs) => (sub.id, cs.map (·.id))
+  let groups :=
+    Fvtrace.Cli.prospectiveGroups t.subjects.toArray (ix.first? (cmp := compare)) t.claims
+  let got := groups.map fun (sub, cs) => (sub.id, cs.map (·.id))
   let want := ((t.subjects.filter (·.kind == .prospective)).map fun sub =>
     (sub.id, (t.claims.filter (·.subject == sub.id)).map (·.id))).filter (!·.2.isEmpty)
   checkEq "cli groups: subject order, then trace order inside a subject" got want
   checkEq "cli groups: P before T, each claim once" got [("P", ["P1", "P2"]), ("T", ["T1", "T2"])]
+
+/-- The count comes back into the answer, or the compiler would drop the call as unused. -/
+@[noinline] private unsafe def countedImpl {α : Type} (calls : IO.Ref Nat) (other : α)
+    (f : Unit → α) : α :=
+  if unsafeBaseIO (calls.modifyGet fun n => (n + 1, n + 1)) == 0 then other else f ()
+
+/-- `f ()`, each evaluation counted in `calls`. -/
+@[implemented_by countedImpl] private def counted {α : Type} (_calls : IO.Ref Nat) (_other : α)
+    (f : Unit → α) : α := f ()
+
+/-- `gaps` asks for a claim's gaps + state at every fact that gates it; both read each of its needs,
+so each is read once per claim (`kernel.md` P-shell). -/
+def workReadTests : TestM Unit := do
+  let deep := Tests.Scale.deep 20
+  let t := { deep with facts := deep.facts.map fun f =>
+    if f.kind == .statistical then { f with status := .assumed, route := .lean } else f }
+  let A := Fvtrace.Answers.fast { trace := t, current := fun _ => true }
+  let gaps ← IO.mkRef 0
+  let final ← IO.mkRef 0
+  let B := { A with
+    gaps := fun c => counted gaps [] fun _ => A.gaps c
+    final := fun c => counted final .cannot fun _ => A.final c }
+  let (_, out, _) ← capture (Fvtrace.Cli.printWork B t.claims)
+  checkEq "cli: 20 rows that name one claim read its gaps + its state once"
+    (count out "Needed by C0, together with E.", ← gaps.get, ← final.get) (20, 1, 1)
 
 /-- A command's help names --trace exactly when its parser takes it (resolving a project hashes
 its path: native suite). serve, schema + skills aside: serve would start serving, the others work

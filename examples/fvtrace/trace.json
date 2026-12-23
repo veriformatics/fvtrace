@@ -70,7 +70,7 @@
             "tools/statement.sh",
             "Fvtrace.Spec.CheckAcceptsExactlyWellFormed"
           ],
-          "output": "0da9b644291867be75776e4fc1904b68efad1b8a489d72eb423dc5b5c429e477"
+          "output": "d2d7b1455e24799b0cda725b6823e405bef4557ed2a6d3b3b444b99b250ced77"
         }
       },
       "trusts": [
@@ -112,7 +112,7 @@
             "tools/statement.sh",
             "Fvtrace.Spec.CheckViolationsSound"
           ],
-          "output": "cac392ddf36cafde3aaa90308daf62bd19ffc2d1c9c653c596b6b77c0e0fec9f"
+          "output": "279b0223d6b27c558fd0b7eac0ca4a6af078d49bdb8e349a27aa27e764d03a5e"
         }
       },
       "trusts": [
@@ -731,12 +731,12 @@
           },
           {
             "path": "Fvtrace/Proofs/Answers.lean",
-            "sha256": "7aa9e276216eb060848008a31209bd612ee0801965b3c4e4721f801923d084d7",
+            "sha256": "0dcc6abc9ac01aea45504a08a707d8cb7e524a961fa71bbf61983b955b6cb3cc",
             "role": "proof"
           },
           {
             "path": "Fvtrace/Proofs/Walk.lean",
-            "sha256": "e8e075af047a2fe02a7f9a2c05fc907f11490b2a237fe15a280aa137f8065a3f"
+            "sha256": "becccbf9075e15fffe94eb679675c016e30917a87cac948b6db334ed9724788f"
           },
           {
             "path": "Fvtrace/Proofs/Forest.lean",
@@ -765,7 +765,7 @@
             "tools/statement.sh",
             "Fvtrace.Spec.AnswersAgree"
           ],
-          "output": "c39816a490ba0da152b8b843fbaf35a671a82f301ece2587d32a27f104ff8d38"
+          "output": "99218b9f837dca6ad372b769166511cddb3e175e49c39b7e93f4266bac2f850a"
         }
       },
       "trusts": [
@@ -794,7 +794,7 @@
           },
           {
             "path": "Fvtrace/Proofs/Lookups.lean",
-            "sha256": "33bbbc710518610f5388e68d67bfbe938e0217d649249dee9fa6b4c09f08c5f4",
+            "sha256": "fea1aa42f3e04474a21c97aa3e5f74fa5a8f6dd22450a3f5da14c0a0503dc15e",
             "role": "proof"
           }
         ],
@@ -807,7 +807,7 @@
             "tools/statement.sh",
             "Fvtrace.Spec.LookupsAgree"
           ],
-          "output": "573cf15cc6f1a57362c2a4b58c4b38c72e668789c467e482910e0e0ba8d5fbb9"
+          "output": "15dee3933c073fd245bfe462a2f32296c52cb5be7ee6167343e5ba1f00b92b8b"
         }
       },
       "trusts": [
@@ -881,11 +881,11 @@
           },
           {
             "path": "Fvtrace/Proofs/Answers.lean",
-            "sha256": "7aa9e276216eb060848008a31209bd612ee0801965b3c4e4721f801923d084d7"
+            "sha256": "0dcc6abc9ac01aea45504a08a707d8cb7e524a961fa71bbf61983b955b6cb3cc"
           },
           {
             "path": "Fvtrace/Proofs/Walk.lean",
-            "sha256": "e8e075af047a2fe02a7f9a2c05fc907f11490b2a237fe15a280aa137f8065a3f"
+            "sha256": "becccbf9075e15fffe94eb679675c016e30917a87cac948b6db334ed9724788f"
           },
           {
             "path": "Fvtrace/Proofs/Forest.lean",
@@ -905,7 +905,7 @@
           },
           {
             "path": "Fvtrace/Proofs/Lookups.lean",
-            "sha256": "33bbbc710518610f5388e68d67bfbe938e0217d649249dee9fa6b4c09f08c5f4"
+            "sha256": "fea1aa42f3e04474a21c97aa3e5f74fa5a8f6dd22450a3f5da14c0a0503dc15e"
           },
           {
             "path": "Fvtrace/Proofs/Json.lean",

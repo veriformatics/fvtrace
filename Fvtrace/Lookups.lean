@@ -117,20 +117,35 @@ reads its source's answer, already in the array when the source is listed before
 def mustVerifyAll (facts : List Fact) (pos : String → Option Nat) : Array Bool :=
   facts.foldl (mustVerifyStep pos) #[]
 
+/-- The trace's items by position + by id, each built on its first question: the lookups + the
+engine's context (`Answers.Ctx`) read one set. -/
+structure ById where
+  facts : Thunk (Array Fact)
+  subjects : Thunk (Array Subject)
+  claims : Thunk (Array Claim)
+  experiments : Thunk (Array Experiment)
+  factIx : Thunk (Index String)
+  subjectIx : Thunk (Index String)
+  claimIx : Thunk (Index String)
+  experimentIx : Thunk (Index String)
+
+@[noinline] def ById.of (t : Trace) : ById where
+  facts := Thunk.mk fun _ => t.facts.toArray
+  subjects := Thunk.mk fun _ => t.subjects.toArray
+  claims := Thunk.mk fun _ => t.claims.toArray
+  experiments := Thunk.mk fun _ => t.experiments.toArray
+  factIx := Thunk.mk fun _ => Index.ofKeys compare (t.facts.map (·.id))
+  subjectIx := Thunk.mk fun _ => Index.ofKeys compare (t.subjects.map (·.id))
+  claimIx := Thunk.mk fun _ => Index.ofKeys compare (t.claims.map (·.id))
+  experimentIx := Thunk.mk fun _ => Index.ofKeys compare (t.experiments.map (·.id))
+
 /-- The same answers from sorted indexes: O(log n) per by-id question, a whole-list answer once.
 An index is built on its first question (a `Thunk`), so a consumer pays for the ones it asks
-alone. -/
-@[noinline] def fast (t : Trace) : Lookups :=
-  let facts := Thunk.mk fun _ => t.facts.toArray
-  let subjects := Thunk.mk fun _ => t.subjects.toArray
-  let claims := Thunk.mk fun _ => t.claims.toArray
-  let experiments := Thunk.mk fun _ => t.experiments.toArray
+alone; the by-id ones = `ids`. -/
+@[noinline] def fastFrom (t : Trace) (ids : ById) : Lookups :=
+  let { facts, subjects, claims, experiments, factIx, subjectIx, claimIx, experimentIx } := ids
   let waivers := Thunk.mk fun _ => t.waivers.toArray
-  let factIx := Thunk.mk fun _ => Index.ofKeys compare (t.facts.map (·.id))
-  let subjectIx := Thunk.mk fun _ => Index.ofKeys compare (t.subjects.map (·.id))
   let questionIx := Thunk.mk fun _ => Index.ofKeys compare (t.questions.map (·.id))
-  let claimIx := Thunk.mk fun _ => Index.ofKeys compare (t.claims.map (·.id))
-  let experimentIx := Thunk.mk fun _ => Index.ofKeys compare (t.experiments.map (·.id))
   let idsIx := Thunk.mk fun _ => Index.ofKeys compare t.allIds
   let entIx := Thunk.mk fun _ => Index.build compare (keyed t.claims (·.entailment))
   let entIdIx := Thunk.mk fun _ =>
@@ -175,6 +190,9 @@ alone. -/
     entailmentClaim? := fun e => (entIx.get.first? (cmp := compare) e).bind (claims.get[·]?)
     restatingClaim? := fun f => (restOneIx.get.first? (cmp := compare) f).bind (claims.get[·]?)
     nodup := Index.nodup compare }
+
+/-- `fastFrom` over the trace's own arrays + indexes. -/
+def fast (t : Trace) : Lookups := fastFrom t (ById.of t)
 
 end Lookups
 

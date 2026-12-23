@@ -456,14 +456,15 @@ def acceptanceTests : TestM Unit := do
   match sm.work.find? (·.fact == "O2") with
   | some w =>
     checkEq "cli: a mixed work row makes one claim available + names what the other needs"
-      (w.unlocks, Cli.neededBy (Answers.fast sm) w) (["CY"], ["Needed by C2, together with EN2."])
+      (w.unlocks, Cli.neededBy (.of (Answers.fast sm) sm.trace.claims) w)
+      (["CY"], ["Needed by C2, together with EN2."])
   | none => check "cli: a mixed work row makes one claim available" false
   -- Work rows: a claim that cannot stand still names the facts it needs with the row's fact.
   let blocked := s.withOverrides [("O1", .violated)]
   match blocked.work.find? (·.fact == "O2") with
   | some w =>
     checkEq "cli: a work row names what a blocked claim needs too"
-      (Cli.neededBy (Answers.fast blocked) w)
+      (Cli.neededBy (.of (Answers.fast blocked) blocked.trace.claims) w)
       ["Needed by C2, together with EN2, but C2 is not possible as worded."]
   | none => check "cli: a work row names what a blocked claim needs too" false
   -- Self-trace (user rulings): its stated verdicts, receipts taken as current.

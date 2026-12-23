@@ -702,10 +702,9 @@ def claimsOf (ix : Index String) (claims : Array Claim) (q : String) : List Clai
 
 /-- The prospective subjects with claims among `mine`, in subject order, each with those claims in
 trace order: `subjects.filter prospective` × `mine.filter (·.subject == id)`, empty groups left
-out, through an index (ids are unique in a well-formed trace). -/
-def prospectiveGroups (t : Trace) (subjectAt : String → Option Nat) (mine : List Claim) :
-    List (Subject × List Claim) :=
-  let subjects := t.subjects.toArray
+out, through an index of `subjects` (ids are unique in a well-formed trace). -/
+def prospectiveGroups (subjects : Array Subject) (subjectAt : String → Option Nat)
+    (mine : List Claim) : List (Subject × List Claim) :=
   let pairs := mine.filterMap fun c => (subjectAt c.subject).bind fun p =>
     (subjects[p]?).bind fun sub => if sub.kind == .prospective then some (p, c) else none
   let sorted := pairs.mergeSort fun a b => a.1 ≤ b.1
@@ -733,6 +732,7 @@ def claimsCmd (env : Store.Env) (args : List String) : IO UInt32 :=
     let qs := sc.trace.questions.filter fun q => (p.value? "--question").all (· == q.id)
     let byQuestion := Index.ofKeys compare (sc.trace.claims.map (·.question))
     let claimsArr := sc.trace.claims.toArray
+    let subjects := sc.trace.subjects.toArray
     let subjectIx := Index.ofKeys compare (sc.trace.subjects.map (·.id))
     for q in qs do
       say s!"{q.id} {q.title}: {q.text}"
@@ -742,7 +742,7 @@ def claimsCmd (env : Store.Env) (args : List String) : IO UInt32 :=
           (st.verdict, mine.filter fun c =>
             !c.latent && !A.prospective c.subject && A.final c == st)) ++
         [("Overlooked directions", mine.filter fun c => c.latent && !A.prospective c.subject)] ++
-        ((prospectiveGroups sc.trace (subjectIx.first? (cmp := compare)) mine).map fun (sub, cs) =>
+        ((prospectiveGroups subjects (subjectIx.first? (cmp := compare)) mine).map fun (sub, cs) =>
           let creator := Scenario.creatorTitleWith A.lookups.subject? A.lookups.experiment? sub.id
           (s!"If {creator.getD sub.title} runs", cs))
       for (title, cs) in groups do
@@ -772,19 +772,46 @@ def andList (xs : List String) : String :=
   | init, some last => ", ".intercalate init ++ " and " ++ last
   | _, none => ""
 
+/-- Each claim's gaps + final state by its id, read on its first question alone: both read every
+need of the claim, and each fact that gates it asks for them (`neededBy`). -/
+structure ClaimReads where
+  ix : Index String
+  reads : Array (Thunk (List String × State))
+
+def ClaimReads.of (A : Answers) (claims : List Claim) : ClaimReads :=
+  { ix := Index.ofKeys compare (claims.map (·.id))
+    reads := (claims.map fun c => Thunk.mk fun _ => (A.gaps c, A.final c)).toArray }
+
+def ClaimReads.read? (R : ClaimReads) (id : String) : Option (List String × State) :=
+  ((R.ix.first? (cmp := compare) id).bind (R.reads[·]?)).map (·.get)
+
 /-- A work row's claims beyond those it makes available alone, each with the facts it needs
 together with this one (its gaps, minus the row's fact), a blocked one also flagged. -/
-def neededBy (A : Answers) (w : Scenario.Work) : List String :=
+def neededBy (R : ClaimReads) (w : Scenario.Work) : List String :=
   let alone := Index.ofKeys compare w.unlocks
   (w.gates.filter fun id => (alone.first? (cmp := compare) id).isNone).filterMap fun id =>
-    (A.lookups.claim? id).map fun c =>
-      let others := (A.gaps c).filter (· != w.fact)
+    (R.read? id).map fun (gaps, final) =>
+      let others := gaps.filter (· != w.fact)
       let together := if others.isEmpty then "" else s!", together with {andList others}"
-      match A.final c with
+      match final with
       | .cannot => if others.isEmpty then s!"Needed by {id}, which is not possible as worded."
         else s!"Needed by {id}{together}, but {id} is not possible as worded."
       | .conditional => s!"Needed by {id}, which holds only if it is true."
       | _ => s!"Needed by {id}{together}."
+
+/-- The work rows: each closable fact, the claims it makes available alone + those it helps. -/
+def printWork (A : Answers) (claims : List Claim) : IO Unit := do
+  let work := A.work ()
+  let reads := ClaimReads.of A claims
+  if work.isEmpty then
+    say "No fact that a claim needs can rise further: each one is violated or has the \
+      strongest status that its route allows."
+  else say "Facts to verify, most useful first:"
+  for w in work do
+    say s!"  {w.fact} {A.factText w.fact}"
+    let alone := if w.unlocks.isEmpty then []
+      else [s!"Makes available alone: {", ".intercalate w.unlocks}."]
+    say s!"      {" ".intercalate (alone ++ neededBy reads w)}"
 
 def gapsCmd (env : Store.Env) (args : List String) : IO UInt32 :=
   withLoaded env args fun p l => do
@@ -793,16 +820,7 @@ def gapsCmd (env : Store.Env) (args : List String) : IO UInt32 :=
       IO.print (project (envelopeOf l) (projectionKeys ++ ["work", "blockers"])).pretty
       return 0
     let A := Answers.fast sc
-    let work := A.work ()
-    if work.isEmpty then
-      say "No fact that a claim needs can rise further: each one is violated or has the \
-        strongest status that its route allows."
-    else say "Facts to verify, most useful first:"
-    for w in work do
-      say s!"  {w.fact} {A.factText w.fact}"
-      let alone := if w.unlocks.isEmpty then []
-        else [s!"Makes available alone: {", ".intercalate w.unlocks}."]
-      say s!"      {" ".intercalate (alone ++ neededBy A w)}"
+    printWork A sc.trace.claims
     let blockers := A.blockerFacts ()
     unless blockers.isEmpty do
       say "Violated facts (reword the claims or collect new data):"

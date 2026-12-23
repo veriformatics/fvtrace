@@ -29,7 +29,7 @@ credit). -/
 def pure : TestM Unit := do
   area "cli" do
     Tests.Cli.tests; Tests.Cli.skillTests; Tests.Cli.bindTests; Tests.Cli.readTests
-    Tests.Cli.groupTests; Tests.Cli.exclusiveTests
+    Tests.Cli.groupTests; Tests.Cli.exclusiveTests; Tests.Cli.workReadTests
   area "json" do Tests.Json.tests; Tests.Json.propertyTests; Tests.Json.diagnosticTests
   area "decode" do
     Tests.Decode.tests; Tests.Decode.sizeTests; Tests.Decode.outcomeOrderTests
