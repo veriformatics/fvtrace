@@ -11,6 +11,7 @@
   --rule: #b0bfce;
   --rule-light: #d6dee8;
   --wash: #e3eaf2;
+  --ink-wash: #d9dde2;
   --verified-wash: #e2eee9;
   --assumption-wash: #fff6dd;
 
@@ -235,6 +236,10 @@ span.lazy-end {
   padding: 0 0 0 4px;
 }
 
+.lazy-end[hidden] {
+  display: none;
+}
+
 .visually-hidden {
   position: absolute;
   width: 1px;
@@ -390,11 +395,16 @@ main {
   border-radius: 3px;
 }
 
+/* Many questions scroll in their own bar, so the board under it stays in reach (the padding keeps
+   the tabs' focus rings whole). */
 .question-nav {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: 4px;
-  margin-top: 30px;
+  max-height: 50vh;
+  margin: 24px -6px 0;
+  padding: 6px;
+  overflow-y: auto;
 }
 
 .question-tab {
@@ -481,6 +491,7 @@ main {
 }
 
 .circuit {
+  container: circuit / inline-size;
   margin-bottom: 20px;
   background: var(--panel);
   border: 1px solid var(--rule);
@@ -589,6 +600,10 @@ main {
   background: var(--wash);
 }
 
+.tag-soft.cannot {
+  background: var(--ink-wash);
+}
+
 .tag-qualifier {
   font-weight: 650;
 }
@@ -601,7 +616,7 @@ main {
 }
 
 /* A circuit: the wire runs through every contact into the lamp, down the card (switch under
-   switch, so any number of facts stays one connected wire); on wide screens a short circuit runs
+   switch, so any number of facts stays one connected wire); on a wide card a short circuit runs
    across it instead (the block after these rules). */
 .contacts {
   display: flex;
@@ -736,10 +751,11 @@ main {
   white-space: nowrap;
 }
 
-/* Wide screens: a short circuit (not `.tall`, more than six facts) runs across the card. Each rule
+/* Wide cards: a short circuit (not `.tall`, more than six facts) runs across the card, which holds
+   six facts + the end on one line from 600px on (6 × 76px + the end's word + the padding). Each rule
    restores the across value of what the base rules above set for down; `:where` keeps the base
-   specificity, so the key's + the condition lines' own switch sizes still win. */
-@media (width > 760px) {
+   specificity, so the condition lines' own switch sizes still win. */
+@container circuit (width >= 600px) {
   .contacts:where(:not(.tall *)) {
     flex-flow: row wrap;
     padding: 8px 18px 18px 23px;
@@ -909,7 +925,11 @@ main {
   text-underline-offset: 2px;
 }
 
+/* The id's button fills its badge, so the focus ring runs around the badge, not through it. */
 .tag-id .ref {
+  margin: 0 -7px;
+  padding: 0 7px;
+  border-radius: 4px;
   text-decoration: none;
 }
 
@@ -1396,7 +1416,7 @@ footer {
   list-style: none;
 }
 
-.conditions-list li {
+.condition {
   display: grid;
   grid-template-columns: 30px 2.5em minmax(0, 64ch);
   column-gap: 8px;
@@ -1590,6 +1610,8 @@ footer {
 /* The record cannot be read (web/app.js cannotShow): the title + the reason stay, nothing else
    on the page means anything then. */
 .unavailable .tour-start,
+.unavailable .intro-text,
+.unavailable .review,
 .unavailable .scenario,
 .unavailable .how,
 .unavailable .question-nav,

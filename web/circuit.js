@@ -136,7 +136,8 @@ export function exactStatement(c) {
 }
 
 /** The facts a claim's diagram draws: its needs, then its entailment. @param {Claim} c */
-const drawn = (c) => (c.entailment === undefined ? c.needs : [...c.needs, c.entailment]);
+export const drawnFacts = (c) =>
+  c.entailment === undefined ? c.needs : [...c.needs, c.entailment];
 
 /**
  * A claim's circuit card. Its selection is drawn apart (`markCard`), so selecting another claim
@@ -145,7 +146,7 @@ const drawn = (c) => (c.entailment === undefined ? c.needs : [...c.needs, c.enta
  */
 export function circuit(c, ix, on) {
   const open = () => on.select("claim", c.id);
-  const needs = drawn(c).flatMap((id) => {
+  const needs = drawnFacts(c).flatMap((id) => {
     const f = ix.facts.get(id);
     return f ? [f] : [];
   });
@@ -205,21 +206,23 @@ export function markCard(card, selected) {
  * @param {Claim} c @param {Lookups} ix @param {Handlers} on
  */
 export function claimSig(c, ix, on) {
-  const facts = [...new Set([...drawn(c), ...c.blockers, ...c.gaps, ...c.premises])].map((id) => {
-    const f = ix.facts.get(id);
-    return f
-      ? [
-          f.id,
-          f.effective,
-          f.supposed,
-          f.kind,
-          f.text,
-          f.why,
-          on.canToggle(id),
-          on.supposeStatus(id),
-        ]
-      : [id];
-  });
+  const facts = [...new Set([...drawnFacts(c), ...c.blockers, ...c.gaps, ...c.premises])].map(
+    (id) => {
+      const f = ix.facts.get(id);
+      return f
+        ? [
+            f.id,
+            f.effective,
+            f.supposed,
+            f.kind,
+            f.text,
+            f.why,
+            on.canToggle(id),
+            on.supposeStatus(id),
+          ]
+        : [id];
+    },
+  );
   const pairs = on.pairsOf(c.id) ?? [];
   const conflicts = ix.subjects.get(c.subject)?.conflicts ?? [];
   const exclusions = [...pairs, ...conflicts].map((id) => {
@@ -242,7 +245,7 @@ export function conditions(c, ix, on) {
     const f = ix.facts.get(id);
     return h(
       "li",
-      {},
+      { class: "condition" },
       h(
         "span",
         { class: `switch ${f?.effective ?? "open"}`, "aria-hidden": "true" },
@@ -261,7 +264,7 @@ export function conditions(c, ix, on) {
     const [a = "", b = ""] = x?.between ?? [];
     return h(
       "li",
-      {},
+      { class: "condition" },
       h("span", { class: "switch", "aria-hidden": "true" }),
       h("strong", { class: "exclusion-id" }, id),
       h("span", {}, x?.text ?? id),

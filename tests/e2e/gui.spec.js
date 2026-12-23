@@ -3,7 +3,7 @@ import { AxeBuilder } from "@axe-core/playwright";
 import { appendFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { fvtrace, isRecord, serveFvtrace } from "./fvtrace-server.js";
+import { fvtrace, isRecord, serveFvtrace, serveScale } from "./fvtrace-server.js";
 import { card, verdict } from "./selectors.js";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -27,7 +27,7 @@ async function pressTimes(page, key, n) {
 
 /**
  * Walks the tour from its current step to the end; returns each step whose card overlaps the
- * spotlight (steps without a target spotlight nothing).
+ * spotlight (steps without a target spotlight nothing) or, on a phone, leaves the bottom edge.
  * @param {import("@playwright/test").Page} page @param {string[]} [found]
  * @returns {Promise<string[]>}
  */
@@ -41,9 +41,11 @@ async function overlapsFrom(page, found = []) {
       title: document.querySelector("#tour-title")?.textContent ?? "",
       spot: s ? { top: s.top, left: s.left, bottom: s.bottom, right: s.right } : null,
       card: c ? { top: c.top, left: c.left, bottom: c.bottom, right: c.right } : null,
+      docked: innerWidth > 760 || (c !== undefined && innerHeight - c.bottom < 16),
     };
   });
   const { spot, card: c } = step;
+  if (!step.docked) found.push(`${step.title}: card not docked, ${JSON.stringify(c)}`);
   if (
     spot &&
     c &&
@@ -62,7 +64,7 @@ async function overlapsFrom(page, found = []) {
 
 /**
  * The tour at each size in turn (desktop + phone width): no card covers the part of the page its
- * step explains.
+ * step explains, and a phone's cards all dock at the bottom.
  * @param {import("@playwright/test").Page} page @param {string} url
  * @param {{ width: number, height: number }[]} [sizes] @param {string[]} [found]
  * @returns {Promise<void>}
@@ -92,26 +94,32 @@ async function expectTourClear(
   return expectTourClear(page, url, rest, found);
 }
 
-/** Tabs `n` times; names each focused control that shows no focus ring (an outline of 2px+ or a
- * shadow under `:focus-visible`). @param {import("@playwright/test").Page} page @param {number} n
+/** A color that shows: a computed one reads `rgb(…)`, or `rgba(…, A)` where it lets the page through.
+ * @param {string | false} css */
+const painted = (css) => css !== false && !/rgba\([^)]*, 0(\.[0-4]\d*)?\)/.test(css);
+
+/** Tabs `n` times; names each focused control that shows no focus ring (a painted outline of 2px+
+ * or a painted shadow under `:focus-visible`). @param {import("@playwright/test").Page} page @param {number} n
  * @param {{ bare: string[], seen: Set<string> }} [acc] */
 async function focusRings(page, n, acc = { bare: [], seen: new Set() }) {
   if (n === 0) return acc;
   await page.keyboard.press("Tab");
-  const ring = await page.evaluate(() => {
+  const focus = await page.evaluate(() => {
     const el = document.activeElement;
     if (!el || el === document.body) return null;
-    const s = getComputedStyle(el);
-    const shown =
-      el.matches(":focus-visible") &&
-      ((s.outlineStyle !== "none" && Number.parseFloat(s.outlineWidth) >= 2) ||
-        s.boxShadow !== "none");
+    const { outlineStyle, outlineWidth, outlineColor, boxShadow } = getComputedStyle(el);
     const label = el.getAttribute("aria-label") ?? el.textContent ?? "";
-    return { name: `${el.tagName.toLowerCase()} "${label.trim().slice(0, 30)}"`, shown };
+    return {
+      name: `${el.tagName.toLowerCase()} "${label.trim().slice(0, 30)}"`,
+      visible: el.matches(":focus-visible"),
+      outline: outlineStyle !== "none" && Number.parseFloat(outlineWidth) >= 2 && outlineColor,
+      boxShadow: boxShadow !== "none" && boxShadow,
+    };
   });
-  if (ring) {
-    acc.seen.add(ring.name);
-    if (!ring.shown) acc.bare.push(ring.name);
+  if (focus) {
+    acc.seen.add(focus.name);
+    if (!focus.visible || !(painted(focus.outline) || painted(focus.boxShadow)))
+      acc.bare.push(focus.name);
   }
   return focusRings(page, n - 1, acc);
 }
@@ -344,19 +352,14 @@ test.describe("the synthetic study", () => {
     await expect(opener).toBeFocused();
   });
 
-  test("on a phone every tour card docks at the bottom", async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto(web.url);
-    await page.locator("article.circuit").first().waitFor();
-    await page.locator("#tour-start").click();
-    const dialog = page.getByRole("dialog");
-    await expect(dialog.getByRole("heading", { level: 2 })).toHaveText("Welcome to fvTrace");
-    const box = await dialog.boundingBox();
-    expect(box && box.y + box.height).toBeGreaterThan(844 - 16);
+  test("no tour card covers the part of the page that its step explains; a phone docks each one", async ({
+    page,
+  }) => {
+    await expectTourClear(page, web.url);
   });
 
-  test("no tour card covers the part of the page that its step explains", async ({ page }) => {
-    await expectTourClear(page, web.url);
+  test("the tour stays clear of a filled details panel", async ({ page }) => {
+    await expectTourClear(page, `${web.url}&select=claim%3AC2&whatif=O2%3Dchecked`);
   });
 
   test("a claim's words select for copying; a plain click opens its details", async ({ page }) => {
@@ -389,6 +392,58 @@ test.describe("the synthetic study", () => {
     const { bare, seen } = await focusRings(page, 30);
     expect(seen.size, [...seen].join(", ")).toBeGreaterThanOrEqual(10);
     expect(bare).toEqual([]);
+  });
+
+  test("the focus ring of a claim's id runs around its badge", async ({ page }) => {
+    await page.goto(web.url);
+    const id = card(page, "C1").locator(".tag-id .ref");
+    await id.focus();
+    const gaps = await id.evaluate((el) => {
+      const badge = el.closest(".tag-id")?.getBoundingClientRect();
+      if (!badge) throw new Error("no badge");
+      const r = el.getBoundingClientRect();
+      const offset = Number.parseFloat(getComputedStyle(el).outlineOffset);
+      return [
+        badge.left - r.left,
+        badge.top - r.top,
+        r.right - badge.right,
+        r.bottom - badge.bottom,
+      ].map((inside) => inside + offset);
+    });
+    // The ring's inner edge lies past the badge's border on every side.
+    expect(Math.min(...gaps), gaps.join(", ")).toBeGreaterThanOrEqual(1);
+  });
+
+  // Six facts + the end: one line where the card is wide enough, else one column (never a wrapped
+  // line, whose end stands apart from the wire).
+  test("a claim's diagram runs in one line or one column at every width", async ({ page }) => {
+    await page.goto(web.url);
+    const c2 = card(page, "C2");
+    await expect(c2.locator(".contacts > li")).toHaveCount(7);
+    const forms = [];
+    for (const width of [1280, 1100, 960, 940, 900, 780, 390]) {
+      // One width after another: each lays the same page out again.
+      // oxlint-disable-next-line no-await-in-loop
+      await page.setViewportSize({ width, height: 900 });
+      forms.push([
+        width,
+        // oxlint-disable-next-line no-await-in-loop
+        await c2.locator(".contacts > li").evaluateAll((items) => {
+          const at = (/** @type {"left" | "top"} */ side) =>
+            new Set(items.map((li) => Math.round(li.getBoundingClientRect()[side]))).size;
+          return at("top") === 1 ? "line" : at("left") === 1 ? "column" : "wrapped";
+        }),
+      ]);
+    }
+    expect(forms).toEqual([
+      [1280, "line"],
+      [1100, "line"],
+      [960, "line"],
+      [940, "column"],
+      [900, "column"],
+      [780, "column"],
+      [390, "column"],
+    ]);
   });
 
   // UI floor (.agent/law/design.md): responsive to mobile = no phone view scrolls sideways.
@@ -493,17 +548,23 @@ test.describe("the synthetic study", () => {
     await page.goto(web.url);
     await page.locator("article.circuit").first().waitFor();
     await page.locator("#tour-start").click();
-    const moving = await page.evaluate(
-      () =>
-        [...document.querySelectorAll("*")].filter((el) => {
-          const s = getComputedStyle(el);
+    const moving = await page.evaluate(() => {
+      // The Working line's spinner is a pseudo-element, drawn while the line shows.
+      const working = document.querySelector("#working");
+      if (working instanceof HTMLElement) working.hidden = false;
+      return [...document.querySelectorAll("*")].flatMap((el) =>
+        [undefined, "::before", "::after"].flatMap((pseudo) => {
+          const s = getComputedStyle(el, pseudo);
           const durations = s.transitionDuration
             .split(",")
             .concat(s.animationName === "none" ? [] : s.animationDuration.split(","));
-          return durations.some((t) => parseFloat(t) > 0);
-        }).length,
-    );
-    expect(moving).toBe(0);
+          return durations.some((t) => parseFloat(t) > 0)
+            ? [`${el.tagName}.${el.className}${pseudo ?? ""}`]
+            : [];
+        }),
+      );
+    });
+    expect(moving).toEqual([]);
     await context.close();
   });
 });
@@ -514,6 +575,8 @@ test.describe("the feature fixture", () => {
     await page.goto(`${web.url}&whatif=O4%3Dassumed%2CO5%3Dassumed`);
     const c1 = card(page, "C1");
     await expect(verdict(c1)).toHaveText("Claim not possible");
+    // Every verdict chip stands on its own wash (spec.md Decisions, GUI).
+    await expect(c1.locator(".tag-soft")).toHaveCSS("background-color", "rgb(217, 221, 226)");
     await expect(c1.locator(".tag-qualifier")).toHaveText("what-if, conflicting what-if");
     // The card names the cause: no fact is false, the what-if supposes both sides (user ruling).
     await expect(c1.locator(".conditions-label").first()).toHaveText("Cannot stand because");
@@ -852,6 +915,58 @@ test("a twelve-fact diagram keeps every tour spotlight clear", async ({ page }, 
   await pressTimes(page, "ArrowRight", 5);
   await expect(page.locator("#tour-title")).toHaveText("The facts it needs");
   await page.screenshot({ path: testInfo.outputPath("facts-tour-phone.png") });
+});
+
+test("the tour stays clear of a long what-if", async ({ page }) => {
+  // The odd facts are open: 150 suppositions, several screens of a phone.
+  web = await serveScale("deep", 300);
+  const whatif = Array.from({ length: 150 }, (_, i) => `F${2 * i + 1}=proved`).join(",");
+  await expectTourClear(page, `${web.url}&whatif=${encodeURIComponent(whatif)}`);
+  await expect(page.locator("#scenario")).toHaveClass(/hypothetical/);
+});
+
+test("the tour's what-if step finds a symbol to press far down a long diagram", async ({
+  page,
+}) => {
+  // 45 assumed premises, each at its route's best status, then the one fact with a proof to come.
+  web = await serveFvtrace("synthetic", (t) => {
+    const ids = Array.from({ length: 45 }, (_, i) => `F${i}`);
+    const fact = { subject: "S", text: "It holds." };
+    Object.assign(t, {
+      subjects: [{ id: "S", title: "Study", kind: "existing" }],
+      facts: [
+        ...ids.map((id) => ({
+          ...fact,
+          id,
+          kind: "statistical",
+          status: "assumed",
+          route: "human-ruling",
+        })),
+        { ...fact, id: "EN", kind: "entailment", status: "open", route: "lean" },
+      ],
+      claims: [
+        {
+          id: "C0",
+          subject: "S",
+          question: "Q1",
+          level: "descriptive",
+          text: "The comparison follows.",
+          needs: ids,
+          entailment: "EN",
+        },
+      ],
+      experiments: [],
+      exclusions: [],
+      waivers: [],
+    });
+    delete t["review"];
+  });
+  await page.goto(web.url);
+  await card(page, "C0").waitFor();
+  await page.locator("#tour-start").click();
+  await pressTimes(page, "ArrowRight", 6);
+  await expect(page.locator("#tour-title")).toHaveText("Ask “what if?”");
+  await expect(page.locator('[data-key="switch:C0:EN"]')).toBeVisible();
 });
 
 test("a record problem ends the active tour", async ({ page }) => {

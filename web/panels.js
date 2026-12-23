@@ -2,7 +2,7 @@
 
 import { claimTag, conditions, exactStatement, headline, lamp } from "./circuit.js";
 import { clickToOpen, h, idButton, s } from "./dom.js";
-import { listOf } from "./lazy.js";
+import { listOf, short } from "./lazy.js";
 import {
   andList,
   count,
@@ -50,12 +50,22 @@ const nouns = {
 /** `O1, O2` as selectable references (a long run mounts as it nears the viewport).
  * @param {string[]} ids @param {Handlers} on */
 function refs(/** @type {"fact" | "claim" | "experiment"} */ kind, ids, on) {
-  return listOf(
-    h("span", { class: "refs" }),
-    ids,
-    (id, i) => h("span", {}, i ? ", " : "", ref(kind, id, on)),
-    { noun: nouns[kind] },
-  );
+  return listOf(h("span", {}), ids, (id, i) => h("span", {}, i ? ", " : "", ref(kind, id, on)), {
+    noun: nouns[kind],
+    keyOf: (id) => id,
+  });
+}
+
+/** `O1, O2 and O3` in a sentence; a long run mounts as it comes near (U-long), commas alone.
+ * @param {string[]} ids @param {(id: string) => Node | string} make
+ * @param {[string, string]} noun @returns {Children} */
+function proseList(ids, make, noun) {
+  return ids.length > short
+    ? listOf(h("span", {}), ids, (id, i) => h("span", {}, i ? ", " : "", make(id)), {
+        noun,
+        keyOf: (id) => id,
+      })
+    : andList(ids.map(make));
 }
 
 /** @param {Lookups} ix @param {string} id */
@@ -100,7 +110,7 @@ function moveList(ms, ix, on, none) {
         ),
       );
     },
-    { noun: nouns.claim },
+    { noun: nouns.claim, keyOf: (m) => m.claim },
   );
 }
 
@@ -117,7 +127,7 @@ function changeList(os, ix, on) {
         ` becomes ${word(statuses, o.status).toLowerCase()}: `,
         h("span", { class: "quote" }, factText(ix, o.fact)),
       ),
-    { noun: nouns.fact },
+    { noun: nouns.fact, keyOf: (o) => o.fact },
   );
 }
 
@@ -149,17 +159,27 @@ function detailed(d, show) {
  * @returns {Children}
  */
 export function noticeLine(ns, ix, on) {
-  const ids = ns.map((n) => (ix.facts.has(n.id) ? ref("fact", n.id, on) : n.id));
-  const facts = ns.filter((n) => ix.facts.has(n.id));
-  const lone = ns.length === 1 ? facts[0] : undefined;
+  const ids = ns.map((n) => n.id);
+  const name = (/** @type {string} */ id) => (ix.facts.has(id) ? ref("fact", id, on) : id);
+  const facts = ids.filter((id) => ix.facts.has(id));
+  const lone = ids.length === 1 ? facts[0] : undefined;
   const open = lone
-    ? ` Open ${lone.id} to see when and why.`
+    ? ` Open ${lone} to see when and why.`
     : facts.length
       ? " Open a fact to see when and why."
       : "";
-  return ns.length === 1
-    ? [h("strong", {}, ids[0] ?? "", "'s check was run again and failed."), open]
-    : [h("strong", {}, "The checks of ", ...andList(ids), " were run again and failed."), open];
+  return ids.length === 1
+    ? [h("strong", {}, ids.map(name), "'s check was run again and failed."), open]
+    : [
+        h(
+          "strong",
+          {},
+          "The checks of ",
+          proseList(ids, name, ["check", "checks"]),
+          " were run again and failed.",
+        ),
+        open,
+      ];
 }
 
 /** @param {Lookups} ix @param {string} id @param {Handlers} on @param {DetailsView} [d] */
@@ -182,11 +202,19 @@ function inspectFact(ix, id, on, d) {
           "p",
           {},
           "Violated because ",
-          f.derivedFrom.flatMap((w, i) => [
-            i ? "; " : "",
-            ref("fact", w.source, on),
-            ` is verified and exclusion ${w.exclusion} rules out both.`,
-          ]),
+          listOf(
+            h("span", {}),
+            f.derivedFrom,
+            (w, i) =>
+              h(
+                "span",
+                {},
+                i ? " " : "",
+                ref("fact", w.source, on),
+                ` is verified and exclusion ${w.exclusion} rules out both.`,
+              ),
+            { noun: ["reason", "reasons"], keyOf: (w) => w.source },
+          ),
         )
       : null,
     f.instantiates
@@ -283,13 +311,21 @@ function alternatives(p, on) {
           {},
           ref("fact", n, on),
           ": ",
-          alts.flatMap((a, i) => [
-            i ? ", " : "",
-            ref("experiment", a.experiment, on),
-            ` sets ${a.status}`,
-          ]),
+          listOf(
+            h("span", {}),
+            alts,
+            (a, i) =>
+              h(
+                "span",
+                {},
+                i ? ", " : "",
+                ref("experiment", a.experiment, on),
+                ` sets ${a.status}`,
+              ),
+            { noun: nouns.experiment, keyOf: (a) => a.experiment },
+          ),
         ),
-      { noun: nouns.fact },
+      { noun: nouns.fact, keyOf: ([n]) => n },
     ),
   ];
 }
@@ -461,7 +497,7 @@ const kindIcons = {
 };
 
 /** @param {Experiment} e */
-export function kindTag(e) {
+function kindTag(e) {
   return h(
     "span",
     { class: `kind ${e.kind}` },
@@ -660,14 +696,8 @@ function togetherWith(ix, w, on) {
     (id, i) => {
       const c = ix.claims.get(id);
       const others = (c?.gaps ?? []).filter((f) => f !== w.fact);
-      // A long run mounts as it comes near (U-long), commas alone.
       const together = others.length
-        ? [
-            ", together with ",
-            others.length > 40
-              ? refs("fact", others, on)
-              : andList(others.map((f) => ref("fact", f, on))),
-          ]
+        ? [", together with ", proseList(others, (f) => ref("fact", f, on), nouns.fact)]
         : null;
       const tail =
         c?.final === "cannot"

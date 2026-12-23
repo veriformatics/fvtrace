@@ -65,7 +65,7 @@
 /**
  * One item's details (`fvtrace.details/1`, kernel.md V-details): an experiment's lists, a claim's
  * plan + sentence + excluded pairs, or the experiments that raise a fact.
- * @typedef {{ item: string, overrides: Override[], closure?: string[], runsAfter?: string[],
+ * @typedef {{ overrides: Override[], closure?: string[], runsAfter?: string[],
  *   raises?: Override[], wins?: Move[], losses?: Move[], plan?: Plan, incompatible?: string[],
  *   raisedBy?: string[] }} Details
  */
@@ -482,13 +482,14 @@ export function decodeProblem(json) {
   return { kind: str(p["kind"], "/problem/kind"), message: str(p["message"], "/problem/message") };
 }
 
-/** A details answer (kernel.md V-details). @param {unknown} json @returns {Details} */
-export function decodeDetails(json) {
+/** The details answer for `item` (kernel.md V-details). @param {unknown} json
+ * @param {string} item the item that the request named @returns {Details} */
+export function decodeDetails(json, item) {
   const r = obj(json, "");
   if (r["schema"] !== "fvtrace.details/1") fail("/schema", '"fvtrace.details/1"');
-  const item = str(r["item"], "/item");
+  if (r["item"] !== item) fail("/item", JSON.stringify(item));
   /** @type {Details} */
-  const d = { item, overrides: overrides(r["overrides"], "/overrides") };
+  const d = { overrides: overrides(r["overrides"], "/overrides") };
   if (item.startsWith("experiment:")) {
     d.closure = strs(r["closure"], "/closure");
     d.runsAfter = strs(r["runsAfter"], "/runsAfter");

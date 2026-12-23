@@ -15,6 +15,10 @@ import { verdictMeanings, verdicts, word } from "./words.js";
 /** @param {string} t */
 const p = (t) => h("p", {}, t);
 
+/** A diagram's button that a click supposes: the lines above the diagram repeat each symbol as an
+ * inert mark. */
+export const pressable = 'article.circuit .contacts button.switch:not([aria-disabled="true"])';
+
 /** @type {Step[]} */
 const steps = [
   {
@@ -97,8 +101,7 @@ const steps = [
     ],
   },
   {
-    // The diagram's buttons: the lines above the diagram repeat each symbol as an inert mark.
-    target: ['article.circuit .contacts button.switch:not([aria-disabled="true"])'],
+    target: [pressable],
     title: "Ask “what if?”",
     body: () => [
       p(
@@ -144,7 +147,7 @@ const steps = [
         "Suggested experiments. Dry ones reuse existing data, code or proofs. Wet ones need new samples or bench work.",
       ),
       p(
-        "Each card says which claims it would make available if it succeeds, and which it could break if it fails. Select one to suppose either outcome.",
+        "Each card counts the claims that change if the experiment succeeds or fails. Select one to see those claims, and to suppose an outcome that it lists.",
       ),
     ],
   },
@@ -299,6 +302,19 @@ function naturalHeight() {
   return card.getBoundingClientRect().height;
 }
 
+/**
+ * The spotlight around the target. Where no card fits beside a target too tall to share the screen,
+ * it covers the target's start alone, so that the whole card fits below it.
+ * @param {HTMLElement} el @param {number} cw the card's width @param {number} ch its height
+ */
+function spotlight(el, cw, ch) {
+  const r = el.getBoundingClientRect();
+  const whole = r.height + 2 * pad;
+  const most = Math.max(innerHeight - 3 * gap - Math.max(ch, minCard), 3 * gap);
+  const height = !docked() && beside(r, cw) !== null ? whole : Math.min(whole, most);
+  return new DOMRect(r.left - pad, r.top - pad, r.width + 2 * pad, height);
+}
+
 /** Where the target's spotlight should start on screen so that the card fits beside or below it. @param {HTMLElement} el */
 function lead(el) {
   if (docked()) return gap;
@@ -330,13 +346,14 @@ function place() {
     card.style.removeProperty("left");
     return;
   }
-  const r = el.getBoundingClientRect();
-  spot.style.top = `${r.top - pad}px`;
-  spot.style.left = `${r.left - pad}px`;
-  spot.style.width = `${r.width + 2 * pad}px`;
-  spot.style.height = `${r.height + 2 * pad}px`;
-  const below = innerHeight - (r.bottom + pad + gap) - gap;
-  const above = r.top - pad - gap - gap;
+  const cw = card.getBoundingClientRect().width;
+  const r = spotlight(el, cw, ch);
+  spot.style.top = `${r.top}px`;
+  spot.style.left = `${r.left}px`;
+  spot.style.width = `${r.width}px`;
+  spot.style.height = `${r.height}px`;
+  const below = innerHeight - r.bottom - 2 * gap;
+  const above = r.top - 2 * gap;
   if (docked()) {
     // Docked at the bottom (CSS): the card keeps to the room under the target.
     card.style.removeProperty("top");
@@ -344,19 +361,18 @@ function place() {
     if (ch > below) card.style.maxHeight = `${Math.max(below, minCard)}px`;
     return;
   }
-  const cw = card.getBoundingClientRect().width;
   const left = Math.min(Math.max(gap, r.left), innerWidth - cw - gap);
-  const side = beside(r, cw);
+  const side = beside(el.getBoundingClientRect(), cw);
   let top;
-  if (ch <= below) top = r.bottom + pad + gap;
-  else if (ch <= above) top = r.top - pad - gap - ch;
+  if (ch <= below) top = r.bottom + gap;
+  else if (ch <= above) top = r.top - gap - ch;
   else if (side !== null) {
     card.style.left = `${side}px`;
-    card.style.top = `${Math.min(Math.max(gap, r.top - pad), innerHeight - ch - gap)}px`;
+    card.style.top = `${Math.min(Math.max(gap, r.top), innerHeight - ch - gap)}px`;
     return;
   } else if (below >= above) {
     card.style.maxHeight = `${Math.max(below, minCard)}px`;
-    top = r.bottom + pad + gap;
+    top = r.bottom + gap;
   } else {
     card.style.maxHeight = `${Math.max(above, minCard)}px`;
     top = gap;

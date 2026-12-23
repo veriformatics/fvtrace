@@ -120,8 +120,7 @@ export async function serveFvtrace(study = "synthetic", edit, extra) {
 /**
  * `fvtrace serve` over a generated trace (`tools/scale.mjs <shape> <n>`): its own data folder,
  * the token link it prints.
- * @param {string} shape @param {number} n
- * @returns {Promise<{ url: string, close: () => Promise<void> }>}
+ * @param {string} shape @param {number} n @returns {ReturnType<typeof serveFvtrace>}
  */
 export async function serveScale(shape, n) {
   const dir = await tempFolder("fvtrace-e2e-scale-");
@@ -129,10 +128,13 @@ export async function serveScale(shape, n) {
     encoding: "utf8",
   });
   if (made.status !== 0) throw new Error(`tools/scale.mjs ${shape} ${n}: ${made.stderr}`);
-  return launch(
-    ["--trace", join(dir, "trace.json"), "--project", join(dir, "project")],
+  const project = join(dir, "project");
+  const env = { ...process.env, FVTRACE_HOME: join(dir, "home") };
+  const run = await launch(
+    ["--trace", join(dir, "trace.json"), "--project", project],
     dir,
-    { ...process.env, FVTRACE_HOME: join(dir, "home") },
+    env,
     dir,
   );
+  return { ...run, base: new URL(run.url).origin, project, env };
 }

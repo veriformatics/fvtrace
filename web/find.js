@@ -28,20 +28,23 @@ export function entriesOf(env) {
 }
 
 /**
- * The entries matching `query`: an id equal to it first, then ids that start with it, then the
- * entries whose words hold it (letter case aside), each group in envelope order.
+ * The entries matching `query`: the id it spells exactly first (ids can differ in letter case
+ * alone), then, letter case aside, ids equal to it, ids that start with it + the entries whose words
+ * hold it, each group in envelope order.
  * @param {Entry[]} entries @param {string} query
  * @returns {{ matches: Entry[], total: number }}
  */
 export function search(entries, query) {
-  const q = query.trim().toLowerCase();
+  const id = query.trim();
+  const q = id.toLowerCase();
   if (!q) return { matches: [], total: 0 };
   /** @type {Entry[][]} */
-  const groups = [[], [], []];
+  const groups = [[], [], [], []];
   for (const e of entries) {
-    if (e.idLower === q) groups[0]?.push(e);
-    else if (e.idLower.startsWith(q)) groups[1]?.push(e);
-    else if (e.lower.includes(q)) groups[2]?.push(e);
+    if (e.id === id) groups[0]?.push(e);
+    else if (e.idLower === q) groups[1]?.push(e);
+    else if (e.idLower.startsWith(q)) groups[2]?.push(e);
+    else if (e.lower.includes(q)) groups[3]?.push(e);
   }
   const all = groups.flat();
   return { matches: all.slice(0, shown), total: all.length };

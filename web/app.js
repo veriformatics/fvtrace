@@ -5,7 +5,7 @@
 // while the precomputed recorded envelope shows. The address hash holds the view, so a scenario
 // can be shared or reloaded.
 
-import { circuit, claimSig, lamp, markCard, switchSvg } from "./circuit.js";
+import { circuit, claimSig, drawnFacts, lamp, markCard, switchSvg } from "./circuit.js";
 import { byId, byIdAs, fill, h } from "./dom.js";
 import { EngineError } from "./engine.js";
 import {
@@ -34,7 +34,7 @@ import {
   workRow,
   workSig,
 } from "./panels.js";
-import { endTour, startTour } from "./tour.js";
+import { endTour, pressable, startTour } from "./tour.js";
 import { count, statuses, supposedAs, verdictMeanings, verdicts, word } from "./words.js";
 
 /** @typedef {import("./envelope.js").Envelope} Envelope */
@@ -48,7 +48,7 @@ import { count, statuses, supposedAs, verdictMeanings, verdicts, word } from "./
  * { kind: "problem", value: { kind: string, message: string } }} Answer */
 /** The selection's details for the shown view (kernel.md V-details): pending, ready, refused, or
  * unavailable (the page's engine cannot run).
- * @typedef {{ item: string, spec: string, state: "pending" | "ready" | "problem" | "off" | "stopped",
+ * @typedef {{ item: string, state: "pending" | "ready" | "problem" | "off" | "stopped",
  *   value?: import("./envelope.js").Details, message?: string }} DetailsView */
 
 /** The view: what-if (the spec sent to the engine + the overrides it accepted), question,
@@ -76,6 +76,9 @@ let detailsAsked = 0;
 let flying = false;
 /** @type {(() => void) | undefined} */
 let queued;
+/** The shown view is out of date (V-serve `view`) while a newer evaluation runs: that one brings
+ * the new view (`adopt` clears this), or its end evaluates the shown what-if again. */
+let outdated = false;
 /** The what-if a symbol click or reset asked for, until its answer settles: a later click stacks
  * onto it, not onto the shown one, so fast clicks accumulate (E-gui). An action or a linked
  * what-if clears it (their what-if is the engine's to name). */
@@ -356,6 +359,9 @@ function adopt(/** @type {Envelope} */ e) {
   env = e;
   ix = lookupsOf(e);
   entries = undefined;
+  excludedPairs = new Map();
+  pairsAsked = new Set();
+  outdated = false;
   generation++;
 }
 
@@ -366,8 +372,6 @@ let generation = 0;
 function showRecorded(/** @type {NonNullable<typeof exported>} */ ex) {
   adopt(decodeEnvelope(ex.recorded));
   view.whatif = new Map();
-  excludedPairs = new Map();
-  pairsAsked = new Set();
   render();
 }
 
@@ -434,7 +438,8 @@ async function ask(request, shown) {
 function decodeAnswer(json, request) {
   const problem = decodeProblem(json);
   if (problem) return { kind: "problem", value: problem };
-  if (request.details !== undefined) return { kind: "details", value: decodeDetails(json) };
+  if (request.details !== undefined)
+    return { kind: "details", value: decodeDetails(json, request.details) };
   return { kind: "envelope", value: decodeEnvelope(json) };
 }
 
@@ -540,6 +545,12 @@ async function evaluation(n, request) {
   }
 }
 
+/** What a failed request to the server says. @param {unknown} e */
+const requestFailure = (e) =>
+  e instanceof DecodeError
+    ? `This page does not understand the server's answer (${e.message}). Update fvtrace.`
+    : "The server did not answer. Is fvtrace serve still running?";
+
 /** The server cannot read the claims and facts on record (V-serve: 409): no view to show. */
 const recordProblems = new Set(["no-trace", "unreadable", "invalid"]);
 
@@ -547,6 +558,7 @@ const recordProblems = new Set(["no-trace", "unreadable", "invalid"]);
  * message gives the fix, and the loading lines, board + tour leave (`.unavailable`). */
 function cannotShow(/** @type {string} */ message) {
   endTour();
+  outdated = false;
   byId("analysis-title").textContent = "This analysis cannot be shown";
   document.body.classList.add("unavailable");
   showError(message);
@@ -558,13 +570,15 @@ const recoverable = new Set(["what-if", "action", "item"]);
 // The newest request wins (`evaluations`): a slower earlier answer, or the engine's start-up,
 // never overwrites a later what-if, action, reset or click.
 /** Evaluates the shown what-if, or the action `action` from it (kernel.md V-action); an adopted
- * action's what-if reaches the address through `record` (the caller's history policy). True = the
- * request was refused, its problem shown (not a failure, a Stop or a newer request's win).
- * @param {string} [action] @param {() => void} [record] @returns {Promise<boolean>} */
+ * action's what-if reaches the address through `record` (the caller's history policy). The outcome:
+ * its view `shown`, the request `refused` (its problem shown), or neither (a failure, a Stop, a
+ * newer request's win).
+ * @param {string} [action] @param {() => void} [record]
+ * @returns {Promise<"shown" | "refused" | "neither">} */
 async function load(action, record = () => writeHash()) {
   if (exportDamage !== undefined) {
     showError(exportDamage);
-    return false;
+    return "neither";
   }
   if (exported && !action) {
     try {
@@ -572,42 +586,38 @@ async function load(action, record = () => writeHash()) {
       if (!view.spec || !env) showRecorded(exported);
     } catch (e) {
       showError(e instanceof DecodeError ? `This page is damaged (${e.message}).` : String(e));
-      return false;
+      return "neither";
     }
     if (legacyAction !== undefined) {
       // An older export's `#action=X` link: the engine expands X from the recorded view.
       const id = legacyAction;
       legacyAction = undefined;
       await legacy(id);
-      return false;
+      return "neither";
     }
     if (!view.spec) {
       evaluations++;
       void loadDetails();
-      return false;
+      return "shown";
     }
   }
   const spec = action ? whatifSpec(view.whatif) : view.spec;
   const n = ++evaluations;
   if (action) requested = undefined;
+  let answered = false;
   try {
     const got = await evaluation(n, action ? { whatif: spec, action } : { whatif: spec });
-    if (!got || n !== evaluations) return false;
+    if (!got || n !== evaluations) return "neither";
+    answered = true;
     const { answer, view: read } = got;
     const problem = answer.kind === "problem" ? answer.value : undefined;
     if (problem && !exported && recordProblems.has(problem.kind)) {
       cannotShow(problem.message);
-      return true;
+      return "refused";
     }
     if (problem) {
-      // A refused what-if falls back to the recorded evidence; the message outlives that load.
-      if (problem.kind === "what-if" && spec) {
-        view.spec = "";
-        requested = new Map();
-        writeHash();
-        await load();
-        showError(`${problem.message}. This page shows the facts as recorded instead.`);
-      } else {
+      if (problem.kind === "what-if" && spec) await fallBack(problem.message);
+      else {
         // A refused action superseded any pending symbol's what-if: the address returns to the
         // view on screen (it held the pending one, which never showed).
         if (action && view.spec !== spec) {
@@ -616,7 +626,7 @@ async function load(action, record = () => writeHash()) {
         }
         showError(problem.message);
       }
-      return true;
+      return "refused";
     }
     if (answer.kind !== "envelope") throw new DecodeError("expected an envelope");
     const e = answer.value;
@@ -629,26 +639,54 @@ async function load(action, record = () => writeHash()) {
     }
     byId("error").hidden = true;
     document.body.classList.remove("unavailable");
-    excludedPairs = new Map();
-    pairsAsked = new Set();
     render();
     void loadDetails();
-    return false;
+    return "shown";
   } catch (e) {
     // A fatal answer ends the engine even when a newer request superseded this one.
     if (exported) engineFailure(exported);
     else
       showError(
-        e instanceof DecodeError
-          ? `This page does not understand the server's answer (${e.message}). Update fvtrace.`
-          : "The server did not answer. Is fvtrace serve still running?",
+        answered
+          ? `This page cannot show the server's answer (${String(e)}). Reload the page.`
+          : requestFailure(e),
       );
-    return false;
+    return "neither";
   } finally {
     // The newest request settled: the shown what-if is again the one a click builds on.
-    if (n === evaluations) requested = undefined;
+    if (n === evaluations) {
+      requested = undefined;
+      if (outdated) {
+        outdated = false;
+        void load();
+      }
+    }
   }
 }
+
+/** A what-if that the record refuses: the facts as recorded, then the engine's `message` over them
+ * once they show (a fallback that shows no view says why itself). @param {string} message */
+async function fallBack(message) {
+  view.spec = "";
+  requested = new Map();
+  writeHash();
+  if ((await load()) === "shown")
+    showError(`${message}. This page shows the facts as recorded instead.`);
+}
+
+/** A details request's problem that concerns the whole view (V-serve), handled as an evaluation's:
+ * the record cannot be read, it changed since the shown answer, or it now refuses the shown
+ * what-if. False = the problem is the item's own.
+ * @param {{ kind: string, message: string }} problem */
+async function viewProblem({ kind, message }) {
+  if (recordProblems.has(kind)) cannotShow(message);
+  else if (kind !== "view" && kind !== "what-if") return false;
+  else if (flying) outdated = true;
+  else if (kind === "view") await load();
+  else await fallBack(message);
+  return true;
+}
+
 /** An older export's `#action=X`: the engine's expansion of X from the recorded view, or a notice
  * over the recorded view when it suggests no such what-if. */
 async function legacy(/** @type {string} */ id) {
@@ -660,26 +698,27 @@ async function legacy(/** @type {string} */ id) {
   // The older link's address keeps its other parts; its `action` becomes the what-if, in place (an
   // empty one when X raises nothing). Only a refusal says that the page holds no such what-if: an
   // engine that failed or was stopped has said why.
-  const refused = await load(id, () => {
+  const outcome = await load(id, () => {
     const p = new URLSearchParams(location.hash.slice(1));
     p.delete("action");
     p.set("whatif", view.spec);
     history.replaceState(null, "", `#${p.toString()}`);
   });
-  if (refused) {
+  if (outcome === "refused") {
     showError(`This page holds no what-if "${id}", so it shows the facts as recorded.`);
     writeHash();
   }
 }
 
 /** The excluded pairs a card on screen names (user ruling: lists on request), asked once per card
- * and view as the card mounts; an answer for an older view is dropped. @param {Claim} c */
+ * and view: as the card mounts, or for a kept card as the board takes a new view
+ * (`renderBoard`); an answer for an older view is dropped. @param {Claim} c */
 function askPairs(c) {
+  if (c.incompatibleCount === 0 || pairsAsked.has(c.id) || (exported && engineDead)) return;
+  pairsAsked.add(c.id);
   const spec = whatifSpec(view.whatif);
   const readView = shownView;
   const asked = generation;
-  if (c.incompatibleCount === 0 || pairsAsked.has(c.id) || (exported && engineDead)) return;
-  pairsAsked.add(c.id);
   void (async () => {
     try {
       const { answer, view: read } = await ask(
@@ -687,14 +726,11 @@ function askPairs(c) {
         readView,
       );
       // An answer for an earlier envelope (another view, even with the same what-if) is dropped.
-      if (
-        asked !== generation ||
-        answer.kind !== "details" ||
-        !detailsMatch(answer.value, read, readView)
-      )
-        return;
+      if (asked !== generation) return;
+      if (answer.kind === "problem") await viewProblem(answer.value);
+      if (answer.kind !== "details" || !detailsMatch(answer.value, read, readView)) return;
       excludedPairs.set(c.id, answer.value.incompatible ?? []);
-      renderBoard();
+      keepFocus(renderBoard);
     } catch {
       // Served: the card keeps its other lines. Exported: the engine failed, for good (E-gui).
       if (exported) engineFailure(exported);
@@ -717,38 +753,30 @@ async function loadDetails() {
     return;
   }
   const item = `${sel.kind}:${sel.id}`;
-  const spec = whatifSpec(view.whatif);
   const readView = shownView;
   const asked = generation;
   if (exported && engineDead) {
-    details = { item, spec, state: engineNotice === engineStopped ? "stopped" : "off" };
-    renderInspector();
+    details = { item, state: engineNotice === engineStopped ? "stopped" : "off" };
+    keepFocus(renderInspector);
     return;
   }
-  details = { item, spec, state: "pending" };
-  renderInspector();
+  details = { item, state: "pending" };
+  keepFocus(renderInspector);
   const n = ++detailsAsked;
   try {
-    const { answer, view: read } = await ask({ whatif: spec, details: item }, readView);
+    const { answer, view: read } = await ask(
+      { whatif: whatifSpec(view.whatif), details: item },
+      readView,
+    );
     if (n !== detailsAsked || asked !== generation) return;
-    if (
-      answer.kind === "details" &&
-      (answer.value.item !== item || !detailsMatch(answer.value, read, readView))
-    )
-      return;
-    const problem = answer.kind === "problem" ? answer.value : undefined;
-    if (problem?.kind === "view") {
-      // The claims or their evidence changed since this page's answer: show them again first.
-      await load();
-      return;
+    if (answer.kind === "problem") {
+      if (await viewProblem(answer.value)) return;
+      details = { item, state: "problem", message: answer.value.message };
+    } else if (answer.kind === "details") {
+      if (!detailsMatch(answer.value, read, readView)) return;
+      details = { item, state: "ready", value: answer.value };
     }
-    if (problem && recordProblems.has(problem.kind)) {
-      cannotShow(problem.message);
-      return;
-    }
-    if (answer.kind === "details") details = { item, spec, state: "ready", value: answer.value };
-    else if (problem) details = { item, spec, state: "problem", message: problem.message };
-  } catch {
+  } catch (e) {
     // Exported: any failure ends the engine for the session (E-gui), whichever request met it;
     // the reset's own details request finds the engine dead and asks nothing.
     if (exported) {
@@ -756,9 +784,9 @@ async function loadDetails() {
       return;
     }
     if (n !== detailsAsked || asked !== generation) return;
-    details = { item, spec, state: "problem", message: "The server did not answer." };
+    details = { item, state: "problem", message: requestFailure(e) };
   }
-  renderInspector();
+  keepFocus(renderInspector);
 }
 /** @param {Map<string, string>} w */
 function setWhatif(w) {
@@ -788,10 +816,7 @@ function choose(kind, id, mount = () => undefined) {
   const changed = q && q !== view.question;
   if (q) view.question = q;
   writeHash();
-  if (changed) {
-    renderQuestions();
-    renderBoard();
-  }
+  if (changed) showQuestion();
   const row = mount();
   drawSelection();
   renderInspector();
@@ -845,9 +870,14 @@ const on = {
  * the inspector. @param {Selection["kind"]} kind @param {string} id
  */
 function reveal(kind, id) {
+  // The kind filter gives way to the experiment that the reader asked for.
+  const hides =
+    kind === "experiment" && view.filter !== "all" && ix?.experiments.get(id)?.kind !== view.filter;
+  if (hides) view.filter = "all";
   const row = choose(kind, id, () => {
     /** @type {HTMLElement | undefined} */
     let r;
+    if (hides) renderExperiments();
     if (kind === "claim") for (const g of boardGroups.values()) r ??= g.list.show(`claim:${id}`);
     else if (kind === "experiment") r = experimentList.show(`experiment:${id}`);
     return r;
@@ -857,10 +887,10 @@ function reveal(kind, id) {
     row.scrollIntoView({ block: "center" });
     button.focus();
   } else byId("inspector").focus();
-  // The matches name the question the board now shows.
-  if (byIdAs("find", HTMLInputElement).value.trim()) find();
 }
 
+/** Lists the field's matches; they are listed again with each view + question that the page shows,
+ * since a match shows a claim's words + names its question where that is another one. */
 function find() {
   const input = byIdAs("find", HTMLInputElement);
   const list = byId("find-results");
@@ -981,36 +1011,49 @@ function renderScenario(
   fill(replays, e.notices.length ? noticeLine(e.notices, x, on) : []);
 }
 
-/** The focused re-rendered control, so a render can hand focus back to its successor. */
-function focusKey() {
+/**
+ * Runs `redraw`, then hands the focus of a control that it replaced to the control's
+ * successor (U-access: focus stays on its item): the same key in the same part of the page, its row
+ * mounted first when a long list no longer shows it; without a successor, the details panel keeps
+ * the reader's place. The page scrolls to the focus only where it was in view.
+ * @param {() => void} redraw
+ */
+function keepFocus(redraw) {
   const el = document.activeElement;
-  return el instanceof HTMLElement ? (el.dataset["key"] ?? undefined) : undefined;
+  const key = el instanceof HTMLElement ? el.dataset["key"] : undefined;
+  const region = el?.closest("[id]");
+  if (!el || key === undefined || !(region instanceof HTMLElement)) return redraw();
+  const { top, bottom } = el.getBoundingClientRect();
+  const preventScroll = bottom <= 0 || top >= innerHeight;
+  // An id can stand more than once in one part (the details name a fact in several lists).
+  const nth = keyed(region, key).indexOf(el);
+  redraw();
+  if (el.isConnected) return;
+  if (!keyed(region, key).length) mountKeyed(region, key);
+  const next = keyed(region, key);
+  const heir = next[nth] ?? next[0];
+  if (heir instanceof HTMLElement) heir.focus({ preventScroll });
+  else if (region.id === "inspector") region.focus({ preventScroll: true });
 }
 
-/** @param {string | undefined} key */
-function refocus(key) {
-  if (
-    !key ||
-    (document.activeElement instanceof HTMLElement && document.activeElement.dataset["key"] === key)
-  )
-    return;
-  let el = keyed(key);
-  // A control on a card's long list whose row a rebuilt card no longer mounts: mount it first
-  // (U-access: focus stays on its item).
-  const m = el ? null : /^(switch|label|cond):([^:]+):(.+)$/.exec(key);
-  if (m?.[2] && m[3]) {
-    const card = boardNode(`claim:${m[2]}`);
-    for (const list of card?.querySelectorAll(m[1] === "cond" ? ".conditions-list" : ".contacts") ??
-      [])
-      showIn(list, m[3]);
-    el = keyed(key);
-  }
-  if (el instanceof HTMLElement) el.focus();
+/** The controls `key` in `region`. @param {HTMLElement} region @param {string} key */
+function keyed(region, key) {
+  return [...region.querySelectorAll(`[data-key="${CSS.escape(key)}"]`)];
 }
 
-/** @param {string} key */
-function keyed(key) {
-  return document.querySelector(`[data-key="${CSS.escape(key)}"]`);
+/** Mounts the rows of `region`'s long lists that hold the control `key`: a card's own lists, or
+ * any list that names its rows by their item (`refs`, …). @param {HTMLElement} region
+ * @param {string} key */
+function mountKeyed(region, key) {
+  const [, part, owner = "", id = ""] = /^(switch|label|cond|ref):([^:]+):(.+)$/.exec(key) ?? [];
+  if (!part) return;
+  const lists =
+    part === "ref"
+      ? region.querySelectorAll('ul, [role="list"]')
+      : boardNode(`claim:${owner}`)?.querySelectorAll(
+          part === "cond" ? ".conditions-list" : ".contacts",
+        );
+  for (const list of lists ?? []) showIn(list, id);
 }
 
 /** @param {string} key */
@@ -1038,19 +1081,31 @@ let boardShown = false;
 
 function render() {
   if (!env || !ix || document.body.classList.contains("unavailable")) return;
-  const key = focusKey();
-  const e = env;
+  const [e, x] = [env, ix];
+  keepFocus(() => draw(e, x));
+  if (!boardShown) {
+    boardShown = true;
+    performance.mark("fvtrace:board");
+    // A frame's callbacks run before its paint: the next frame's come after it.
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => performance.mark("fvtrace:painted"));
+    });
+  }
+}
+
+/** Every part of the page for the shown envelope. @param {Envelope} e
+ * @param {import("./lookups.js").Lookups} x */
+function draw(e, x) {
   if (!e.questions.some((q) => q.id === view.question)) view.question = e.questions[0]?.id ?? "";
   byId("analysis-title").textContent = e.analysis.title;
   byId("analysis-summary").textContent = e.analysis.summary;
-  renderScenario(e, ix);
+  renderScenario(e, x);
   fill(byId("how-key"), factKey(e.counts));
-  renderQuestions();
-  renderBoard();
+  renderQuestions(e, x);
+  showQuestion();
   renderInspector();
   renderExperiments();
   renderWork();
-  const x = ix;
   blockerList.set(
     e.blockers.map((b) => ({
       key: `blocker:${b.fact}`,
@@ -1070,57 +1125,57 @@ function render() {
   );
   byId("checks").hidden = checks.length === 0;
   byId("check-count").textContent = count(checks.length, "check", "checks");
-  refocus(key);
-  if (!boardShown) {
-    boardShown = true;
-    performance.mark("fvtrace:board");
-    // A frame's callbacks run before its paint: the next frame's come after it.
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => performance.mark("fvtrace:painted"));
-    });
-  }
 }
 
-function renderQuestions() {
-  if (!env || !ix) return;
-  const x = ix;
+/** What the question bar was made from: a what-if changes none of it, so the tabs stay (U-update). */
+let tabsShow = "";
+
+/** The question bar + the phones' picker, a tab per question; `showQuestion` marks the open one.
+ * @param {Envelope} e @param {import("./lookups.js").Lookups} x */
+function renderQuestions(e, x) {
+  const tabs = e.questions.map((q) => ({ ...q, claims: x.byQuestion.get(q.id)?.length ?? 0 }));
+  const shows = JSON.stringify(tabs);
+  if (shows === tabsShow) return;
+  tabsShow = shows;
   fill(
     byId("questions"),
-    env.questions.map((q) =>
+    tabs.map((q) =>
       h(
         "button",
         {
           class: "question-tab",
           "data-key": `question:${q.id}`,
           type: "button",
-          "aria-current": q.id === view.question ? "true" : "false",
-          onclick: () => {
-            view.question = q.id;
-            writeHash();
-            renderQuestions();
-            renderBoard();
-          },
+          onclick: () => openQuestion(q.id),
         },
         q.title,
-        h(
-          "small",
-          { class: "question-count" },
-          count(x.byQuestion.get(q.id)?.length ?? 0, "claim", "claims"),
-        ),
+        h("small", { class: "question-count" }, count(q.claims, "claim", "claims")),
       ),
     ),
   );
-  const select = byIdAs("question-select", HTMLSelectElement);
   fill(
-    select,
-    env.questions.map((q) =>
-      h("option", { value: q.id, selected: q.id === view.question }, q.title),
-    ),
+    byIdAs("question-select", HTMLSelectElement),
+    tabs.map((q) => h("option", { value: q.id }, q.title)),
   );
-  byId("question-title").textContent = x.questions.get(view.question)?.text ?? "";
-  for (const b of document.querySelectorAll("[data-layout]")) {
-    b.setAttribute("aria-pressed", String(b.getAttribute("data-layout") === view.layout));
-  }
+}
+
+/** @param {string} id */
+function openQuestion(id) {
+  view.question = id;
+  writeHash();
+  showQuestion();
+}
+
+/** The question `view.question`: its tab marked, its text over its board, and the find route's
+ * matches, which name every other question. */
+function showQuestion() {
+  const tabs = byId("questions");
+  tabs.querySelector('[aria-current="true"]')?.removeAttribute("aria-current");
+  keyed(tabs, `question:${view.question}`)[0]?.setAttribute("aria-current", "true");
+  byIdAs("question-select", HTMLSelectElement).value = view.question;
+  byId("question-title").textContent = ix?.questions.get(view.question)?.text ?? "";
+  renderBoard();
+  find();
 }
 
 /**
@@ -1131,6 +1186,8 @@ function renderQuestions() {
 function renderBoard() {
   if (!env || !ix) return;
   const x = ix;
+  for (const b of document.querySelectorAll("[data-layout]"))
+    b.setAttribute("aria-pressed", String(b.getAttribute("data-layout") === view.layout));
   const gs = groups(env, x);
   // Another question or layout: other rows, so the lists start at their tops.
   const shows = `${view.layout}|${view.question}`;
@@ -1213,7 +1270,13 @@ function renderBoard() {
   for (const name of boardGroups.keys()) if (!seen.has(name)) boardGroups.delete(name);
   const board = byId("board");
   if (sections.length !== board.children.length || sections.some((s, i) => board.children[i] !== s))
-    board.replaceChildren(...sections);
+    fill(board, sections);
+  // A card kept from the last view is not made again: its pairs are asked for here.
+  for (const g of boardGroups.values())
+    for (const key of g.list.mounted.keys()) {
+      const c = key.startsWith("claim:") ? x.claims.get(key.slice("claim:".length)) : undefined;
+      if (c) askPairs(c);
+    }
   // A linked selection past the first rows renders first, in view (U-long).
   const sel = view.selection;
   if (!boardShown && sel?.kind === "claim")
@@ -1241,6 +1304,7 @@ function renderExperiments() {
   }
   const shown = env.experiments.filter((e) => view.filter === "all" || e.kind === view.filter);
   byId("experiment-count").textContent = count(shown.length, "experiment", "experiments");
+  const sel = view.selection;
   experimentList.set(
     shown.length
       ? shown.map((e) => ({
@@ -1253,6 +1317,7 @@ function renderExperiments() {
           },
         }))
       : [{ key: "none", sig: () => "", make: noExperiments }],
+    sel?.kind === "experiment" ? { keep: `experiment:${sel.id}` } : {},
   );
   drawSelection();
 }
@@ -1295,16 +1360,12 @@ function wire() {
   byId("reset").addEventListener("click", () => setWhatif(new Map()));
   byId("export-note").hidden = !exported;
   byId("question-select").addEventListener("change", (ev) => {
-    if (ev.target instanceof HTMLSelectElement) view.question = ev.target.value;
-    writeHash();
-    renderQuestions();
-    renderBoard();
+    if (ev.target instanceof HTMLSelectElement) openQuestion(ev.target.value);
   });
   for (const b of document.querySelectorAll("[data-layout]")) {
     b.addEventListener("click", () => {
       view.layout = b.getAttribute("data-layout") === "text" ? "text" : "circuits";
       writeHash();
-      renderQuestions();
       renderBoard();
     });
   }
@@ -1401,9 +1462,26 @@ const factKey = (counts) =>
     ),
   );
 
+/** Mounts a symbol that the reader can press, for the tour's what-if step, when none is mounted: a
+ * long diagram's first rows can all be inert. */
+function mountSymbol() {
+  if (!env || !ix || view.layout === "text" || document.querySelector(pressable)) return;
+  for (const [, , claims] of groups(env, ix))
+    for (const c of claims) {
+      const fact = drawnFacts(c).find((id) => on.canToggle(id));
+      if (fact === undefined) continue;
+      for (const g of boardGroups.values()) g.list.show(`claim:${c.id}`);
+      mountKeyed(byId("board"), `switch:${c.id}:${fact}`);
+      return;
+    }
+}
+
 for (const id of ["tour-start", "tour-start-how"]) {
   const b = byId(id);
-  b.addEventListener("click", () => startTour(b));
+  b.addEventListener("click", () => {
+    mountSymbol();
+    startTour(b);
+  });
 }
 
 // Start last: an exported page renders during this module's evaluation, so everything `render`

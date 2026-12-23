@@ -669,11 +669,25 @@ for (const type of ["error", "messageerror"])
     await context.close();
   });
 
-for (const answer of [
-  "{}",
-  JSON.stringify({ problem: { kind: "invalid", message: "bad engine" } }),
-])
-  for (const kind of answer === "{}" ? ["superseded"] : ["superseded", "details"])
+for (const [answer, ...kinds] of /** @type {[string, ...string[]][]} */ ([
+  ["{}", "superseded"],
+  [
+    JSON.stringify({ problem: { kind: "invalid", message: "bad engine" } }),
+    "superseded",
+    "details",
+  ],
+  // Well formed, yet for another item than the one asked for (kernel.md V-details).
+  [
+    JSON.stringify({
+      schema: "fvtrace.details/1",
+      item: "fact:O1",
+      overrides: [],
+      raisedBy: [],
+    }),
+    "details",
+  ],
+]))
+  for (const kind of kinds)
     test(`a fatal ${kind} engine answer (${answer}) ends the serialized request path`, async ({
       browser,
     }) => {

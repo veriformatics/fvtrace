@@ -16,7 +16,7 @@ const budget = 8;
 /** Rows mounted around a row that must show (a selection, a found item). */
 const around = 20;
 /** Lists this long or shorter are drawn whole; a longer nested list starts with this many rows. */
-const short = 40;
+export const short = 40;
 /** How near the viewport (px) an unmounted end starts mounting. */
 const margin = 1500;
 
