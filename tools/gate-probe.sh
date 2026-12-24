@@ -795,6 +795,9 @@ probe_renovate() {
     jq '.packageRules[0].minimumReleaseAge = "1 day"' renovate.json >"$cfg"
     expect renovate-rule-age 'minimumReleaseAge "1 day" is under 7 days' \
         env FVTRACE_RENOVATE_JSON="$cfg" node --test tests/renovate/
+    jq 'del(.packageRules[] | select(.matchManagers == ["nodenv"]))' renovate.json >"$cfg"
+    expect renovate-node-age 'Node waits 8 days' \
+        env FVTRACE_RENOVATE_JSON="$cfg" node --test tests/renovate/
     jq '.customManagers[0].matchStrings[0] = "leanprover/lean4:v(?<currentValue>[0-9]+)"' renovate.json >"$cfg"
     expect renovate-version 'every pin of each file, whole' \
         env FVTRACE_RENOVATE_JSON="$cfg" node --test tests/renovate/

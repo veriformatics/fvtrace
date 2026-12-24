@@ -15,6 +15,11 @@
       "enabled": false
     },
     {
+      "description": "Node's release index dates a release by its day alone, read as midnight: 8 days keep the 7-day floor",
+      "matchManagers": ["nodenv"],
+      "minimumReleaseAge": "8 days"
+    },
+    {
       "description": "lean-toolchain + the page engine's Lean runtime sources move together",
       "matchPackageNames": ["leanprover/lean4"],
       "groupName": "Lean toolchain"

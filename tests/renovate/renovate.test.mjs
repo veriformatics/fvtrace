@@ -229,3 +229,15 @@ void test("minimumReleaseAge holds the 7-day floor everywhere it is set (deps.md
     assert.ok(days >= 7, `minimumReleaseAge ${JSON.stringify(age)} is under 7 days`);
   }
 });
+
+// Node's release index (Renovate's `node-version` source) gives a day without a time, which the bot
+// reads as midnight: an age of 7 days ends up to a day before the floor does.
+void test("Node waits 8 days: its releases carry a day without a time (deps.md)", () => {
+  const node = settings(raw, "packageRules")
+    .flat()
+    .filter((rule) => settings(rule, "matchManagers").flat().includes("nodenv"));
+  assert.deepEqual(
+    node.flatMap((rule) => settings(rule, "minimumReleaseAge")),
+    ["8 days"],
+  );
+});
