@@ -1515,6 +1515,50 @@ STUB
     allow fuzz-restored fuzz_rebuilt
 }
 
+# tools/repo-settings.sh reads GitHub through gh: a stub gh answers each path from a file under
+# GH_STUB (no file = the request fails, as GitHub's 404 does).
+# repo_settings_state DIR ADMIN SCANNING REPORTING ALERTS: what the stub's repository o/r answers.
+repo_settings_state() {
+    local api="$1/api/repos/o"
+    mkdir -p "$api/r"
+    printf '{"permissions":{"admin":%s},"security_and_analysis":{"secret_scanning":{"status":"%s"},' \
+        "$2" "$3" >"$api/r.json"
+    printf '"secret_scanning_push_protection":{"status":"enabled"}}}\n' >>"$api/r.json"
+    printf '{"enabled":%s}\n' "$4" >"$api/r/private-vulnerability-reporting.json"
+    rm -f "$api/r/vulnerability-alerts.json"
+    [[ "$5" == off ]] || : >"$api/r/vulnerability-alerts.json"
+}
+repo_settings_run() {
+    env GH_STUB="$1/api" PATH="$1/bin:$PATH" bash tools/repo-settings.sh o/r
+}
+probe_repo_settings() {
+    local dir="$backup/repo-settings"
+    mkdir -p "$dir/bin"
+    cat >"$dir/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+# gh api [--silent] PATH: the file of that path under $GH_STUB, or rc 1.
+[[ "${1:-}" == api ]] || exit 2
+path="" silent=0
+for a in "${@:2}"; do
+    [[ "$a" == repos/* ]] && path="$a"
+    [[ "$a" == --silent ]] && silent=1
+done
+[[ -f "$GH_STUB/$path.json" ]] || exit 1
+[[ $silent -eq 1 ]] || cat "$GH_STUB/$path.json"
+STUB
+    chmod +x "$dir/bin/gh"
+    repo_settings_state "$dir" true enabled true on
+    allow repo-settings-on repo_settings_run "$dir"
+    repo_settings_state "$dir" true enabled false on
+    expect repo-settings-reporting 'OFF  private vulnerability reporting' repo_settings_run "$dir"
+    repo_settings_state "$dir" true disabled true on
+    expect repo-settings-scanning 'OFF  secret scanning \(read: disabled\)' repo_settings_run "$dir"
+    repo_settings_state "$dir" true enabled true off
+    expect repo-settings-alerts 'OFF  Dependabot alerts' repo_settings_run "$dir"
+    repo_settings_state "$dir" false enabled true on
+    expect repo-settings-hidden 'may not administer o/r' repo_settings_run "$dir"
+}
+
 probe_dispatch() {
     expect dispatch-unknown 'unknown probe: __missing__' bash tools/gate-probe.sh __missing__
     local envfile="$backup/probe-env"
@@ -1528,7 +1572,7 @@ probe_dispatch() {
 
 probes=("$@")
 [[ ${#probes[@]} -gt 0 ]] ||
-    probes=(lean_style fanout meta trust trust_implemented_by capability trust_replays replay_policy trust_cache audit vendor cli lean_pure palette assets engine examples wasm scale compare release locks pin_tool dispatch mutate install release_tmpdir c_headers c_abi load ledger fast_engine fast_tools together empty_inputs layout renovate engines provision install_dir fetch_retry fetch_zip lean_version node_version skill_frontmatter leftovers filler ci_gate meta_lint fuzz)
+    probes=(lean_style fanout meta trust trust_implemented_by capability trust_replays replay_policy trust_cache audit vendor cli lean_pure palette assets engine examples wasm scale compare release locks pin_tool dispatch mutate install release_tmpdir c_headers c_abi load ledger fast_engine fast_tools together empty_inputs layout renovate engines provision install_dir fetch_retry fetch_zip lean_version node_version skill_frontmatter leftovers filler ci_gate meta_lint repo_settings fuzz)
 ended=0
 for p in "${probes[@]}"; do
     if ! declare -F "probe_$p" >/dev/null; then
