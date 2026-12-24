@@ -4,6 +4,7 @@ paths:
   - "tools/install-lean.sh"
   - "tools/ci-gate.sh"
   - "tools/repo-settings.sh"
+  - "tools/ci-state.sh"
   - "SECURITY.md"
   - "renovate.json"
 ---

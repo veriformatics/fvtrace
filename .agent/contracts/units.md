@@ -421,3 +421,11 @@ Ledger + check set = `.agent/archive/review-maintain-security-2.md`; request + c
 ## Mutation credit (security review 2: every tested line that this review changed)
 
 14 mutants at 625e86a over the lines of `git diff -U0 0c560f7..625e86a -- Fvtrace/` (vflab; `node tools/mutate.mjs <file> --lines … --test "FVTRACE_TEST_AREAS=<areas> lake test"`; no engine stub: none of the six files sits in the page engine's closure): Cli 13 (`fromDriveRoot` :1139–1140, `ownPage` :1167–1168; areas cli + cli-store), Server 1 (:233; server + server-native), Export, Receipt, Replace + Store 0 (no operator site on their changed lines). 10 killed by the suites as they stood. 4 left, all in `Cli.ownPage` (:1167 two `&&` → `||`, `>` → `>=`; :1168 `10` → `11`) = **specified** (`serve` removes a file by this test, so a name near `open-<digits>.html` must stay) → killed by Tests/Cli "only open-<digits>.html counts as a page of its own" (8 names; the 8 mutants of those two lines: 8 killed).
+
+# Units → tier → contract → evidence (MAINTAIN — CI mails)
+
+Request + ruling = `.agent/archive/maintain-ci-mails.md`.
+
+| unit | tier | contract | evidence |
+|---|---|---|---|
+| `tools/ci-state.sh`: `main`'s CI read on request (the commit that adds it) | kernel (gate tool) | `.claude/rules/ops.md` CI gate | probe `ci_state` 5 of 5 (the newest run decides, a scheduled red, a cancelled run, an empty list, an unread list); planted mutants of the script, each red: `min_by` (2 cases), runs in progress listed (5), an empty list read green (1), `red` never set (2), `cancelled` read green (1); live at 6ecf559: rc 1 naming run 50837511812 alone |

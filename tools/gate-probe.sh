@@ -1559,6 +1559,61 @@ STUB
     expect repo-settings-hidden 'may not administer o/r' repo_settings_run "$dir"
 }
 
+# tools/ci-state.sh reads the runs through gh: a stub gh answers `gh run list … --event E …` from
+# $GH_STUB/E.json (no file = the request fails), and refuses a call that names another repository
+# or branch or leaves runs in progress in the list.
+# ci_state_runs DIR EVENT ROW…: ROW = WORKFLOW:CONCLUSION:DAY:ID, in the order given.
+ci_state_runs() {
+    local file="$1/api/$2.json" row name conclusion day id sep=""
+    shift 2
+    {
+        printf '['
+        for row in "$@"; do
+            IFS=: read -r name conclusion day id <<<"$row"
+            printf '%s{"workflowName":"%s","conclusion":"%s","createdAt":"%sT06:17:00Z","databaseId":%s}' \
+                "$sep" "$name" "$conclusion" "$day" "$id"
+            sep=,
+        done
+        printf ']\n'
+    } >"$file"
+}
+ci_state_run() {
+    env GH_STUB="$1/api" PATH="$1/bin:$PATH" bash tools/ci-state.sh o/r
+}
+probe_ci_state() {
+    local dir="$backup/ci-state"
+    mkdir -p "$dir/bin" "$dir/api"
+    cat >"$dir/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+args=" $* "
+for want in " run list " " -R o/r " " --branch main " " --status completed " " --event "; do
+    [[ "$args" == *"$want"* ]] || exit 2
+done
+event="${args#* --event }"
+event="${event%% *}"
+[[ -f "$GH_STUB/$event.json" ]] || exit 1
+cat "$GH_STUB/$event.json"
+STUB
+    chmod +x "$dir/bin/gh"
+    # A workflow's newest run decides, wherever the list holds it: an older red one stays unnamed.
+    ci_state_runs "$dir" push gate:failure:2026-01-08:11 gate:success:2026-01-09:12 codeql:success:2026-01-09:13
+    ci_state_runs "$dir" schedule fuzz:success:2026-01-09:14 gate:success:2026-01-05:15
+    allow ci-state-green ci_state_run "$dir"
+    ci_state_runs "$dir" schedule fuzz:failure:2026-01-09:16 fuzz:success:2026-01-08:14 gate:success:2026-01-05:15
+    expect ci-state-scheduled \
+        '^RED    fuzz schedule 2026-01-09 16 \(failure\)\. To read it: gh run view 16 -R o/r --log-failed$' \
+        ci_state_run "$dir"
+    ci_state_runs "$dir" schedule fuzz:success:2026-01-09:14
+    ci_state_runs "$dir" push gate:cancelled:2026-01-09:12 codeql:success:2026-01-09:13
+    expect ci-state-cancelled '^RED    gate push 2026-01-09 12 \(cancelled\)' ci_state_run "$dir"
+    ci_state_runs "$dir" push
+    ci_state_runs "$dir" schedule
+    expect ci-state-empty 'ci-state: no completed run of o/r on main' ci_state_run "$dir"
+    ci_state_runs "$dir" push gate:success:2026-01-09:12
+    rm -f "$dir/api/schedule.json"
+    expect ci-state-unread 'ci-state: cannot read the schedule runs of o/r' ci_state_run "$dir"
+}
+
 probe_dispatch() {
     expect dispatch-unknown 'unknown probe: __missing__' bash tools/gate-probe.sh __missing__
     local envfile="$backup/probe-env"
@@ -1572,7 +1627,7 @@ probe_dispatch() {
 
 probes=("$@")
 [[ ${#probes[@]} -gt 0 ]] ||
-    probes=(lean_style fanout meta trust trust_implemented_by capability trust_replays replay_policy trust_cache audit vendor cli lean_pure palette assets engine examples wasm scale compare release locks pin_tool dispatch mutate install release_tmpdir c_headers c_abi load ledger fast_engine fast_tools together empty_inputs layout renovate engines provision install_dir fetch_retry fetch_zip lean_version node_version skill_frontmatter leftovers filler ci_gate meta_lint repo_settings fuzz)
+    probes=(lean_style fanout meta trust trust_implemented_by capability trust_replays replay_policy trust_cache audit vendor cli lean_pure palette assets engine examples wasm scale compare release locks pin_tool dispatch mutate install release_tmpdir c_headers c_abi load ledger fast_engine fast_tools together empty_inputs layout renovate engines provision install_dir fetch_retry fetch_zip lean_version node_version skill_frontmatter leftovers filler ci_gate meta_lint repo_settings ci_state fuzz)
 ended=0
 for p in "${probes[@]}"; do
     if ! declare -F "probe_$p" >/dev/null; then
