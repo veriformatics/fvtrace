@@ -429,3 +429,11 @@ Request + ruling = `.agent/archive/maintain-ci-mails.md`.
 | unit | tier | contract | evidence |
 |---|---|---|---|
 | `tools/ci-state.sh`: `main`'s CI read on request (the commit that adds it) | kernel (gate tool) | `.claude/rules/ops.md` CI gate | probe `ci_state` 5 of 5 (the newest run decides, a scheduled red, a cancelled run, an empty list, an unread list); planted mutants of the script, each red: `min_by` (2 cases), runs in progress listed (5), an empty list read green (1), `red` never set (2), `cancelled` read green (1); live at 6ecf559: rc 1 naming run 50837511812 alone |
+
+# Units → tier → contract → evidence (MAINTAIN — deferred rows, tenth sweep)
+
+Request + outcomes = `.agent/archive/maintain-deferred-10.md`.
+
+| unit | tier | contract | evidence |
+|---|---|---|---|
+| betterleaks 2.0.3 | data (pin) | `.claude/rules/deps.md`, `ops.md` `secrets` | stage `secrets` under 2.0.3 (vflab): rc 0 on a clean clone (history + files); rc 1 on a random GitHub-shaped token in an untracked file, on one that only the history holds, and on a `sl.u.` Dropbox token (the rule 2.0.3 adds) |
