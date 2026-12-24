@@ -620,6 +620,26 @@ def boundaryTests : TestM Unit := withFixture fun f => do
   check "notices boundary: concurrent appends keep one whole line per event"
     (lines.length == 72 && ids.length == 72 && ids.eraseDups.length == 72)
     s!"lines={lines.length} parsed={ids.length}"
+  -- Commands that make the log at once: each finds the one that another has just made, and no line
+  -- is lost. 40 fresh logs, 8 writers each, since the clash sits in a log's first moment.
+  let mut lost : List String := []
+  for r in List.range 40 do
+    let fresh : Store.Target := { tg with entry := f.dir / s!"first-{r}" }
+    fresh.ensureEntry
+    let gate ← IO.Promise.new (α := Unit)
+    let writers ← (List.range 8).mapM fun w => IO.asTask (prio := .dedicated) do
+      discard <| IO.wait gate.result?
+      Cli.appendLog fresh (.obj [("id", .str s!"W{w}")])
+    gate.resolve ()
+    for t in writers do
+      match ← IO.wait t with
+      | .ok none => pure ()
+      | .ok (some e) => lost := e :: lost
+      | .error e => lost := toString e :: lost
+    let lines := ((← readIf fresh.logFile).splitOn "\n").filter (!·.isEmpty)
+    if lines.eraseDups.length != 8 then lost := s!"log {r}: {lines.length} of 8 lines" :: lost
+  check "notices boundary: commands that make the log at once lose no line" lost.isEmpty
+    s!"{lost.length}: {(lost.take 3)}"
   -- Two commands after a line that a dead one cut short: one of them mends it. A reader's lock
   -- holds both back until each has begun.
   let cut : Store.Target := { tg with entry := f.dir / "cut" }

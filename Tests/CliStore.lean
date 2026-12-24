@@ -668,20 +668,45 @@ def ownLinkTests : TestM Unit := do
       s!"made {made}; the file that the link names exists: {named}"
     unlink probe
     if named then IO.FS.removeFile absent
-    let linked ← dead probe
-    Store.dropDeadLink probe
-    let names := ((← dir.readDir).map (·.fileName)).toList
-    check "store: a link that names no file is removed, the file that it names not made"
-      (linked && !names.contains "probe.json" && !names.contains "absent.json") s!"{names}"
-    let linked ← symlink mine probe
-    Store.dropDeadLink probe
-    Store.dropDeadLink mine
-    Store.dropDeadLink (dir / "free.json")
-    let names := ((← dir.readDir).map (·.fileName)).toList
-    check "store: a link to a file, a file + a free name stay as they are"
-      (linked && names.contains "probe.json" && names.contains "mine.txt" &&
-        !names.contains "free.json") s!"{names}"
-    unlink probe
+    -- Both ways to make an own file hold on every platform; `createNew` picks one per platform.
+    for (way, create) in [("createNew", Store.createNew), ("createByMove", Store.createByMove)] do
+      let taken := fun (path : System.FilePath) => do
+        try
+          create path "ours\n"
+          pure false
+        catch e => if e matches .alreadyExists .. then pure true else throw e
+      let linked ← dead probe
+      let refused ← taken probe
+      check s!"store: {way} refuses the name of a link that names no file, that file not made"
+        (linked && refused && !(← absent.pathExists) && (← Store.isLink probe)) s!"{refused}"
+      unlink probe
+      IO.FS.writeFile mine notes
+      let linked ← symlink mine probe
+      let refused := (← taken probe, ← taken mine)
+      check s!"store: {way} refuses the name of a file + of a link to it, the file left as it is"
+        (linked && refused == (true, true) && (← IO.FS.readFile mine) == notes) s!"{refused}"
+      unlink probe
+      let free := dir / "free.json"
+      let refused ← taken free
+      let names := ((← dir.readDir).map (·.fileName)).toList
+      check s!"store: {way} makes a new file whole + leaves no temporary file"
+        (!refused && (← IO.FS.readFile free) == "ours\n" &&
+          !names.any (·.startsWith ".fvtrace-")) s!"{names}"
+      IO.FS.removeFile free
+      let nowhere := dir / "no-folder" / "free.json"
+      let why ← (create nowhere "ours\n").toBaseIO
+      check s!"store: {way} fails in a folder that is not there, not as a taken name"
+        (match why with | .error (.alreadyExists ..) => false | .error _ => true | .ok _ => false)
+    -- Windows' own words for a failed move (Lean 4.37 runtime, `lean_io_rename_if_new`).
+    let moved := fun (code : Nat) => IO.userError s!"failed to rename 'a' to 'b': {code}"
+    let reads := fun (windows : Bool) (e : IO.Error) =>
+      match Store.takenName windows "b" e with
+      | .alreadyExists (some "b") 183 _ => "taken"
+      | e => toString e
+    checkEq "store: Windows' error 183 alone means a taken name"
+      [reads true (moved 183), reads true (moved 5), reads true (moved 1183),
+        reads false (moved 183)]
+      ["taken", toString (moved 5), toString (moved 1183), toString (moved 183)]
     let linked ← dead (Store.projectFile tg.entry)
     tg.ensureEntry
     check "store: the project record is not made through a planted link that names no file"

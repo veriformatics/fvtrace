@@ -159,19 +159,39 @@ def ownFolder (dir : System.FilePath) : IO Unit := do
   IO.FS.createDirAll dir
   if ← isLink dir then throw (linkRefusal dir)
 
-/-- Removes a link that names no file from `path`, a name of fvTrace's own; a name that leads to a
-file, a link to one included, stays as it is. -/
-def dropDeadLink (path : System.FilePath) : IO Unit := do
-  unless ← pathPresent path do
-    try IO.FS.removeFile path catch _ => pure ()
+/-- A temporary file's name: short, since the file's own name can fill the 255 bytes a folder
+allows, and random, so it meets no other file. -/
+def freshName : IO String := return s!".fvtrace-{Digest.hex (← IO.getRandomBytes 8)}"
 
-/-- Opens `path`, a name of fvTrace's own, as a new file; a name that is taken throws
-`alreadyExists`. POSIX refuses the name of every link (`O_EXCL`). Windows makes the file that a
-link names when that file is absent (`CREATE_NEW` follows the link), so there such a link goes
-first; elsewhere the create alone decides, in one step. -/
-def createNew (path : System.FilePath) : IO IO.FS.Handle := do
-  if System.Platform.isWindows then dropDeadLink path
-  IO.FS.Handle.mk path .writeNew
+/-- `body` in a new file at `path` (exclusive create), closed on return. -/
+private def writeNew (path : System.FilePath) (body : String) : IO Unit :=
+  IO.FS.withFile path .writeNew fun h => do h.putStr body; h.flush
+
+/-- A failed move onto the taken name `path`, as `alreadyExists`: Lean 4.37 words it on Windows as
+text that ends in the system's error code (183 = ERROR_ALREADY_EXISTS), elsewhere by its kind. -/
+def takenName (windows : Bool) (path : System.FilePath) (e : IO.Error) : IO.Error :=
+  if windows && (toString e).endsWith ": 183"
+    then .alreadyExists path.toString 183 "file already exists" else e
+
+/-- `createNew` by a move that replaces nothing: the file is made under a name of its own beside
+`path`, then takes the name in one step. -/
+def createByMove (path : System.FilePath) (body : String) : IO Unit := do
+  let tmp := path.withFileName (← freshName)
+  try
+    writeNew tmp body
+    IO.FS.renameIfNew tmp path
+  catch e =>
+    try IO.FS.removeFile tmp catch _ => pure ()
+    throw (takenName System.Platform.isWindows path e)
+
+/-- Makes `path`, a name of fvTrace's own, a new file that holds `body`; a name that is taken
+throws `alreadyExists`, whatever has it, a link that names no file included. One step takes the
+name, so of the commands that make the file at once one does + none removes it. POSIX: the
+exclusive create (`O_EXCL`, on every file system; the body follows, so a reader can meet the file
+without it). Windows' own (`CREATE_NEW`) goes through a link that names no file + makes that file,
+so there a move of the whole file decides. -/
+def createNew (path : System.FilePath) (body : String) : IO Unit :=
+  if System.Platform.isWindows then createByMove path body else writeNew path body
 
 /-- The project's data-folder entry, created with its `project.json` when absent. The record is
 written as a new file alone (`createNew`): one already there stays, a link to a file under its
@@ -179,10 +199,7 @@ name too, and no file is made through a link that names none. -/
 def Target.ensureEntry (t : Target) : IO Unit := do
   if let some home := t.entry.parent then ensureHome home t.own
   ownFolder t.entry
-  try
-    let h ← createNew (projectFile t.entry)
-    h.putStr (projectJson t.key).pretty
-    h.flush
+  try createNew (projectFile t.entry) (projectJson t.key).pretty
   catch e => unless e matches .alreadyExists .. do throw e
 
 /-- The path that keys a project's entry: a folder that is itself a link (`current` → a release

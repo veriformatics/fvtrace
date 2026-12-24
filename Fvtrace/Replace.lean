@@ -1,4 +1,3 @@
-import Fvtrace.Digest
 import Fvtrace.Store
 
 /-!
@@ -28,10 +27,6 @@ def writeNew (path like : System.FilePath) (body : String) : IO Unit := do
     try IO.FS.removeFile path catch _ => pure ()
     throw e
 
-/-- A temporary file's name: short, since the file's own name can fill the 255 bytes a folder
-allows, and random, so it meets no other file. -/
-def freshName : IO String := return s!".fvtrace-{Digest.hex (← IO.getRandomBytes 8)}"
-
 /-- Writes `body` to a file beside `file`, under the first of `name`'s names that is free
 (8 tries); `like` = the file whose owner + mode it takes (`writeNew`). -/
 def writeBeside (file : System.FilePath) (body : String) (name : IO String)
@@ -55,7 +50,7 @@ def moveInto (tmp file : System.FilePath) : IO Unit := do
     throw e
 
 /-- Writes `body` to `file`. A link is followed: the file it names changes, the link stays. -/
-def replaceFile (file : System.FilePath) (body : String) (name : IO String := freshName) :
+def replaceFile (file : System.FilePath) (body : String) (name : IO String := Store.freshName) :
     IO Unit := do
   let file ← if ← Store.pathPresent file then IO.FS.realPath file else pure file
   moveInto (← writeBeside file body name) file
@@ -64,7 +59,7 @@ def replaceFile (file : System.FilePath) (body : String) (name : IO String := fr
 `serve`'s page). A link under its name is replaced, never followed: the new file takes the name
 itself, so a link that another user of a shared data folder planted sends the write nowhere. The
 new file has the old one's owner + mode unless the old one is a link (then the user's umask). -/
-def replaceOwn (file : System.FilePath) (body : String) (name : IO String := freshName) :
+def replaceOwn (file : System.FilePath) (body : String) (name : IO String := Store.freshName) :
     IO Unit := do
   -- `""` names no file: `writeNew` then leaves the mode to the umask.
   let link ← Store.isLink file

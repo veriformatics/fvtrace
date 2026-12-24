@@ -252,7 +252,7 @@ def appendLog (tg : Store.Target) (entry : Value) : IO (Option String) := do
     tg.ensureEntry
     -- `Store.createNew` makes the log when nothing has its name. A link under the name is refused:
     -- the line would go into the file it names. No file is made through a link that names none.
-    try discard <| Store.createNew tg.logFile
+    try Store.createNew tg.logFile ""
     catch e => unless e matches .alreadyExists .. do throw e
     if ← Store.isLink tg.logFile then throw (Store.linkRefusal tg.logFile)
     -- `.readWrite` reads the log, then writes at its end.
