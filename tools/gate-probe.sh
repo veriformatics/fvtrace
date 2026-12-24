@@ -23,6 +23,8 @@ restore() {
             rm -rf -- "$f"
             [[ ! -e "$f" && ! -L "$f" ]]
         else
+            # A planted link goes first: cp would write through it.
+            if [[ -L "$f" ]]; then rm -- "$f"; fi
             cp --preserve=mode "$backup/$(printf '%s' "$f" | tr '/' '_')" "$f"
             [[ "$(sha256sum "$f" | cut -d' ' -f1)" == "${saved[$f]}" ]]
         fi || {
@@ -378,6 +380,30 @@ probe_audit() {
     local open
     open='{"advisories":{"1":{"github_advisory_id":"GHSA-plnt-0000-0000","severity":"low","module_name":"planted","vulnerable_versions":"<2","patched_versions":">=2"}}}'
     expect audit-open-advisory 'GHSA-plnt-0000-0000 low planted' audit_policy <<<"$open"
+    # fvdep's feed, each document valid but for the last two.
+    local feed="$backup/feed.json" v0 v1 against
+    fvdep_feed() {
+        printf '{"notices":[%s],"operations":[%s],"profiles":[],"removed":[%s],"schema":1,"toolchain":"leanprover/lean4:v4.35.0"}\n' \
+            "$@" >"$feed"
+    }
+    v0='{"compat":null,"id":"base64.encode","version":"1.0.0"}'
+    v1='{"compat":null,"id":"base64.encode","version":"1.0.1"}'
+    against='{"id":"base64.encode","reason":"planted","replacement":"1.0.1","version":"1.0.0"}'
+    fvdep_feed "$against" "$v0,$v1" ''
+    expect audit-fvdep-retracted 'base64.encode@1.0.0 is retracted: planted \(replacement: 1.0.1\)' \
+        bash tools/vendor-fvdep.sh --retracted "file://$feed"
+    fvdep_feed '{"id":"base64.encode","reason":"planted","replacement":"1.0.0","version":"1.0.1"}' "$v0,$v1" ''
+    allow audit-fvdep-other-version bash tools/vendor-fvdep.sh --retracted "file://$feed"
+    fvdep_feed "$against" "$v1" '{"id":"base64.encode","kind":"operation","last_commit":"0000000000000000000000000000000000000000","toolchain":"leanprover/lean4:v4.35.0","version":"1.0.0"}'
+    expect audit-fvdep-removed 'base64.encode@1.0.0 is not on its list' \
+        bash tools/vendor-fvdep.sh --retracted "file://$feed"
+    # No document at all, and one whose notices are no list: neither says "no notice".
+    : >"$feed"
+    expect audit-fvdep-empty 'notices of fvdep cannot be read' \
+        bash tools/vendor-fvdep.sh --retracted "file://$feed"
+    printf '{"notices":{},"operations":[%s],"schema":1}\n' "$v0" >"$feed"
+    expect audit-fvdep-shape 'notices of fvdep cannot be read' \
+        bash tools/vendor-fvdep.sh --retracted "file://$feed"
     expect audit-registry-error 'no advisory report' audit_policy <<<'{"error":{"code":"ERR_PNPM_AUDIT_BAD_RESPONSE"}}'
 }
 
@@ -388,6 +414,16 @@ probe_vendor() {
     keep c/hacl/planted.h
     printf '// planted\n' >c/hacl/planted.h
     expect vendor-unpinned-file 'unpinned file in c/hacl: planted.h' vendor
+    local spec=vendor/fvdep/Fvdep/Base64/Rfc4648/V1_0_0.lean
+    keep "$spec"
+    sed -i 's|0123456789+/|0123456789+-|' "$spec"
+    expect vendor-fvdep-edited 'Rfc4648/V1_0_0.lean does not match its pinned sha256' vendor
+    keep "$spec"
+    mv "$spec" "$backup/linked.lean" && ln -s "$backup/linked.lean" "$spec"
+    expect vendor-fvdep-linked 'Rfc4648/V1_0_0.lean is a link' vendor
+    keep vendor/fvdep/planted.lean
+    printf '%s\n' '-- planted' >vendor/fvdep/planted.lean
+    expect vendor-fvdep-unpinned 'unpinned file in vendor/fvdep: planted.lean' vendor
 }
 
 probe_cli() {

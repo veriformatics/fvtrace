@@ -9,6 +9,7 @@ license, and each file in the `licenses` folder that holds a license text.
 | Libraries that the Lean toolchain links into each program, for example GMP and LLVM | the program | Several licenses | `licenses/lean-toolchain.txt`, `licenses/gpl-3.0.txt` |
 | libuv | the program | MIT License | `licenses/libuv.txt` |
 | HACL* (SHA-256) | the program | Apache License 2.0 or MIT License | `licenses/hacl-star.txt`, `licenses/hacl-star-mit.txt` |
+| fvdep (base64) | the program | Apache License 2.0 with LLVM exception | `LICENSE` (the license of fvTrace has the same text) |
 | mimalloc | the program and the engine of an exported page | MIT License | `licenses/mimalloc.txt` |
 | Emscripten system libraries | the engine of an exported page | MIT License or University of Illinois/NCSA License | `licenses/emscripten.txt` |
 | musl libc | the engine of an exported page | MIT License | `licenses/musl.txt` |

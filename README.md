@@ -367,6 +367,11 @@ runtime, to WebAssembly. A test gives the page's engine and the native engine (t
 `fvtrace` program runs) the same inputs: hundreds of what-ifs on several traces, invalid ones too.
 It requires the same answers, byte for byte, in Node and in Chromium. This is a test, not a proof.
 
+The security policy of an exported page names the script and the style sheet of the page by their
+SHA-256 hashes, written in base64. fvTrace has no base64 encoder of its own. It runs the published
+base64 specification of [fvdep](https://github.com/veriformatics/fvdep), a library of formal
+specifications. The files are in `vendor/fvdep`.
+
 Like every analysis, the self-trace takes its instruments on trust. It does not list them for each
 claim. fvTrace trusts these parts without verifying them: the Lean kernel and compiler, the C
 compiler, the proofs of the HACL* SHA-256 code that fvTrace uses, the short C files that connect

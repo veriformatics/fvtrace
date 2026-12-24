@@ -36,6 +36,12 @@ input_dir skillFiles where
 lean_lib FvtraceSkill where
   needs := #[skillFiles]
 
+/-- fvdep's published specifications that fvTrace runs as they are (`vendor/fvdep`, byte-equal to
+their pin: `tools/vendor-fvdep.sh`). -/
+lean_lib Fvdep where
+  srcDir := "vendor/fvdep"
+  globs := #[.submodules `Fvdep]
+
 lean_lib Fvtrace where
   needs := #[traceSchema]
 

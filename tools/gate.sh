@@ -383,7 +383,12 @@ c_analyze() {
     return $rc
 }
 
-vendor() { bash tools/vendor-hacl.sh --verify; }
+vendor() {
+    local rc=0
+    bash tools/vendor-hacl.sh --verify || rc=1
+    bash tools/vendor-fvdep.sh --verify || rc=1
+    return $rc
+}
 
 # The JSON Schema agrees with the decoder on tests/schema/cases/ (Tests/Schema.lean = other half);
 # the GUI palette meets contrast + color-vision floors (tests/palette/); Renovate's regex managers
@@ -412,14 +417,15 @@ audit_policy() {
     printf 'audit: no advisories\n'
 }
 
-# Lean code carries no third-party package (asserted on the manifest); the JS dev tree is audited
-# against the npm advisory database.
+# Lean code carries no third-party package (asserted on the manifest); fvdep has retracted none of the
+# specifications in vendor/fvdep; the JS dev tree is audited against the npm advisory database.
 audit() {
     local rc=0
     if [[ "$(jq '.packages | length' lake-manifest.json)" != 0 ]]; then
         printf 'audit: lake-manifest.json lists Lake packages; audit them before adding\n' >&2
         rc=1
     fi
+    bash tools/vendor-fvdep.sh --retracted || rc=1
     { pnpm audit --json || true; } | audit_policy || rc=1
     return $rc
 }

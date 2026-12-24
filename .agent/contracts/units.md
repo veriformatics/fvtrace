@@ -445,3 +445,12 @@ Request + outcomes = `.agent/archive/maintain-deferred-10.md`.
 ## Mutation credit (deferred rows, tenth sweep)
 
 vflab, `node tools/mutate.mjs <file> --lines … --test "FVTRACE_TEST_AREAS=<areas> lake test"` over the changed lines: Cli `hostsOf` + `served` (server + cli) 2 mutants, 2 killed; Store `freshName` … `createNew` (cli-store, cli, notices-boundary) 3 mutants, 2 killed, 1 survived: `freshName`'s 8 random bytes → 9 = left open (a temporary name is random + short; no contract fixes its length; second reader: the advisor). The reading of Windows' error text = a pure function (`Store.takenName`), so its cases run on every platform; the move itself is planted on Linux + runs on Windows CI.
+
+# Units → tier → contract → evidence (MAINTAIN — fvdep in fvTrace)
+
+Request + outcomes = `.agent/archive/maintain-fvdep.md`.
+
+| unit | tier | contract | evidence |
+|---|---|---|---|
+| `Export.base64` = fvdep's `base64.encode@1.0.0` | kernel (shipped, tested) | `kernel.md` E-page; RFC 4648 §4 (its vectors: Tests/Export) | vflab: the removed encoder vs the vendored one on 4,040 random inputs of 0–100 bytes: 0 differ (control: two different inputs differ); `fvtrace export --html` of both examples byte-equal to the binary before (820,905 + 771,085 bytes); `lake test` 2179/2179; the changed lines hold no mutation site |
+| `tools/vendor-fvdep.sh` in gate `vendor` + `audit` | kernel (gate tool) | `.claude/rules/deps.md` fvdep | probes `vendor-fvdep-edited` (one symbol of the alphabet), `vendor-fvdep-unpinned`, `audit-fvdep-retracted`, `-removed`, `-unread` fire; `audit-fvdep-other-version` = the negative control; live feed rc 0 |

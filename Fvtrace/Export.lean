@@ -1,3 +1,4 @@
+import Fvdep.Base64.Encode.V1_0_0
 import FvtraceEngine
 import FvtraceWeb
 import Fvtrace.Digest
@@ -102,19 +103,10 @@ def htmlSafe (json : String) : String :=
     | '\u2029' => acc ++ "\\u2029"
     | c => acc.push c
 
-def base64 (bytes : ByteArray) : String := Id.run do
-  let table := "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".toList
-  let b := bytes.toList.map (·.toNat)
-  let mut out := ""
-  let mut rest := b
-  while !rest.isEmpty do
-    let chunk := rest.take 3
-    rest := rest.drop 3
-    let n := (chunk.getD 0 0 * 256 + chunk.getD 1 0) * 256 + chunk.getD 2 0
-    let digits := [n / 262144 % 64, n / 4096 % 64, n / 64 % 64, n % 64]
-    let kept := digits.take (chunk.length + 1)
-    out := out ++ String.ofList (kept.map (table[·]!)) ++ "".pushn '=' (3 - chunk.length)
-  return out
+/-- Standard base64 with `=` padding (RFC 4648 section 4): fvdep's specification itself, run on the
+32 bytes of a digest (its recursion is no tail call, so long input could exhaust the stack). -/
+def base64 (bytes : ByteArray) : String :=
+  String.ofList (Fvdep.Base64.Encode.V1_0_0.encode bytes.toList)
 
 def hexBytes (hex : String) : ByteArray :=
   let v := fun (c : Char) => if c.isDigit then c.toNat - 48 else c.toNat - 87
