@@ -1128,13 +1128,24 @@ def serveLoopback (port : UInt16) (start : Std.Net.SocketAddress → IO (UInt16 
       | e => stopV4; throw e
   return .error "no port is free on both loopback addresses"
 
+/-- A path from a Windows drive's root (`C:\…`), read alike on every platform (a test asks on
+Linux, where `FilePath.isAbsolute` knows no drive). -/
+def fromDriveRoot (p : String) : Bool :=
+  match p.toList with
+  | drive :: ':' :: sep :: _ => drive.isAlpha && (sep == '\\' || sep == '/')
+  | _ => false
+
 /-- The program that opens a file in this computer's browser, or `none` where that browser would
 be the wrong one or none exists: an SSH session (the user's browser is on the other computer),
-WSL (its browser cannot read this file system's paths), Linux or BSD without a display. -/
+WSL (its browser cannot read this file system's paths), Linux or BSD without a display. Windows
+looks for a bare program name in the current folder before its system folders (`CreateProcess`),
+so a file named `explorer.exe` in a project or an unpacked bundle would run in its place: there
+the opener is the path under `SystemRoot`, and none without that folder. `open` + `xdg-open`
+stay names: they are looked up in `PATH` alone, which is the user's own. -/
 def browserOpener (getEnv : String → Option String) (windows macos : Bool) : Option String :=
   let set := fun (n : String) => (getEnv n).any (!·.isEmpty)
   if set "SSH_CONNECTION" || set "SSH_TTY" then none
-  else if windows then some "explorer.exe"
+  else if windows then ((getEnv "SystemRoot").filter fromDriveRoot).map (· ++ "\\explorer.exe")
   else if macos then some "open"
   else if set "WSL_DISTRO_NAME" || !(set "DISPLAY" || set "WAYLAND_DISPLAY") then none
   else some "xdg-open"
@@ -1228,8 +1239,8 @@ def serveCmd (env : Store.Env) (args : List String) : IO UInt32 := do
   -- The token rides after `#`: a browser sends that part to no server, log or Referer.
   let link := s!"{site}#token={token}"
   say s!"Serving the project {tg.project}"
-  let vars ← ["SSH_CONNECTION", "SSH_TTY", "WSL_DISTRO_NAME", "DISPLAY", "WAYLAND_DISPLAY"].mapM
-    fun n => do return (n, ← Store.envVar n)
+  let vars ← ["SSH_CONNECTION", "SSH_TTY", "WSL_DISTRO_NAME", "DISPLAY", "WAYLAND_DISPLAY",
+    "SystemRoot"].mapM fun n => do return (n, ← Store.envVar n)
   let opener := if p.has "--no-browser" || host.isSome || tokenFile.isSome then none
     else browserOpener (fun n => (vars.lookup n).join) System.Platform.isWindows
       System.Platform.isOSX

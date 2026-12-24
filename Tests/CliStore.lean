@@ -205,6 +205,44 @@ def serveTests (run : List String → IO (UInt32 × String × String))
     (rc == 2 && count err "Give another --port (0 = any)." == 1 && count err "--host" == 0) err
   Server.stop other
 
+/-- Windows looks for a bare program name in the current folder before its system folders, so
+`serve` names its opener by its path under `SystemRoot`. Two system programs stand in for
+`explorer.exe`, each leaving its own file in the current folder when it gets the page's path:
+`makecab` (a packed copy, `open-8718.ht_`) in the system folder's place, `xcopy` (a plain copy,
+`open-8718.html`) planted in the current folder. -/
+def openerTests : TestM Unit := do
+  unless System.Platform.isWindows do return
+  let some root ← IO.getEnv "SystemRoot"
+    | check "serve (Windows): this computer names its system folder" false
+  IO.FS.withTempDir fun dir => do
+    let system := dir / "system"
+    let work := dir / "work"
+    IO.FS.createDirAll system
+    IO.FS.createDirAll work
+    let stand := fun (program : String) (folder : System.FilePath) => do
+      IO.FS.writeBinFile (folder / "explorer.exe")
+        (← IO.FS.readBinFile (System.FilePath.mk root / "System32" / program))
+    stand "makecab.exe" system
+    stand "xcopy.exe" work
+    let opener := Cli.browserOpener (fun n => [("SystemRoot", system.toString)].lookup n) true false
+    let before ← IO.currentDir
+    IO.Process.setCurrentDir work
+    let opened ← try
+        match opener with
+        | some o =>
+          Cli.openBrowser { home := dir / "home", cwd := work } o 8718
+            "http://fvtrace.localhost:8718/#token=00ff"
+        | none => pure false
+      finally IO.Process.setCurrentDir before
+    let mut left : List String := []
+    for _ in [0:50] do
+      left := ((← work.readDir).map (·.fileName)).toList
+      if left.contains "open-8718.ht_" || left.contains "open-8718.html" then break
+      IO.sleep 100
+    check "serve (Windows): the system folder's explorer.exe opens, not the current folder's"
+      (opened && left.contains "open-8718.ht_" && !left.contains "open-8718.html")
+      s!"opener {opener}, opened {opened}, the current folder holds {left}"
+
 /-- The data folder, receipts + evaluation commands through the CLI, in temporary folders. -/
 def tests : TestM Unit := do
   let fixture ← fixture

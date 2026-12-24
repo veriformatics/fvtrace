@@ -136,8 +136,16 @@ def bindTests : TestM Unit := do
     (some "xdg-open", some "xdg-open")
   checkEq "serve: Linux without a display prints the link"
     (opener [] false false, opener [("DISPLAY", "")] false false) (none, none)
-  checkEq "serve: macOS + Windows open through their own openers"
-    (opener [] false true, opener [] true false) (some "open", some "explorer.exe")
+  checkEq "serve: macOS opens through open" (opener [] false true) (some "open")
+  -- Windows looks for a bare program name in the current folder before its system folders.
+  checkEq "serve: Windows opens through explorer.exe by its path under the system folder"
+    (opener [("SystemRoot", "C:\\Windows")] true false, opener [("SystemRoot", "d:/w")] true false)
+    (some "C:\\Windows\\explorer.exe", some "d:/w\\explorer.exe")
+  checkEq "serve: Windows without an absolute system folder prints the link"
+    (["", "Windows", "C:Windows", "\\Windows", "C:", "1:\\Windows"].map fun root =>
+      opener [("SystemRoot", root)] true false)
+    [none, none, none, none, none, none]
+  checkEq "serve: Windows with no system folder named prints the link" (opener [] true false) none
   checkEq "serve: an SSH session prints the link (the browser is on the other computer)"
     ([false, true].map fun w => (opener [("SSH_CONNECTION", "a"), ("DISPLAY", ":0")] w (!w),
       opener [("SSH_TTY", "/dev/pts/1"), ("DISPLAY", ":0")] w false)) [(none, none), (none, none)]
