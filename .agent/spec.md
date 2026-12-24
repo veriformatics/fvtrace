@@ -58,7 +58,7 @@ Users will interact with fvTrace through a CLI and web-accessible GUI. If fvTrac
 - [x] 0c560f7 ledger + scanners + manual pass: 22 rows with verdicts, findings S1–S6 (`.agent/review.md`), S6 (info) → `.agent/deferred.md`
 - [x] 3fa11f4 S1 fix: Windows opener by absolute path (`Cli.browserOpener`), pure + Windows CI red tests
 - [x] 64b2d83 S2 fix: a join under a root never drops the root (`Receipt.resolve`, `Export.writeBundle`), Windows CI red test
-- [ ] S3 fix: fvTrace's own data-folder files never follow a planted link (cache, project record, serve page, replay log), one red test per variant
+- [x] 0a90bea S3 fix: fvTrace's own data-folder files never follow a planted link (cache, project record, serve page, replay log, the entry itself), one red test per variant
 - [ ] S4 fix: shared-mode 500 names who acts, no path (`Server.answerBody`), red test
 - [ ] S5 fix: repository settings on (private reporting, secret scanning + push protection, Dependabot alerts) + `tools/repo-settings.sh`
 - [ ] close: ledger → `.agent/archive/`, rules upkeep, full gate green on a clean tree

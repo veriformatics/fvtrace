@@ -456,12 +456,12 @@
         "artifacts": [
           {
             "path": "Fvtrace/Server.lean",
-            "sha256": "badeee120257632d9eb3df468bfd9d5b77c264f7277d8b255b44c757a589225c",
+            "sha256": "1b26ad8ca2535e74deb9bb7d0e8769958ba47ec83f395809d1a433886194996f",
             "role": "code"
           },
           {
             "path": "Tests/Server.lean",
-            "sha256": "19ee38d41ddf76d317c2e17a16f21845b0ef6c748f8083f7d72d53981e61f0ed",
+            "sha256": "f57f8bb626ab82260a88e55a940f2a65dfc4541ffd751eb2d3b1059fc3405f39",
             "role": "tests"
           }
         ],

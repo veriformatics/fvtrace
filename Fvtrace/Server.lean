@@ -218,7 +218,8 @@ def answer (cfg : Config) (cache : IO.Ref Receipt.Cache) (kept : Std.Mutex Kept)
 
 /-- A read request body (none = past `bodyCap`): its answer, an I/O failure as a problem.
 `eval` = how its text is answered (a test plants the failure: none of the route's own fires on
-every platform and uid). -/
+every platform and uid). The failure's text names a file by its path on this computer: a page
+others read (`Config.shared`) gets who acts instead, as for a record problem (`nextStep`). -/
 def answerBody (cfg : Config) (cache : IO.Ref Receipt.Cache) (kept : Std.Mutex Kept)
     (view : Option String) (body : Option ByteArray)
     (eval : String → IO Reply := answer cfg cache kept view) : IO Reply := do
@@ -228,8 +229,9 @@ def answerBody (cfg : Config) (cache : IO.Ref Receipt.Cache) (kept : Std.Mutex K
   let some text := String.fromUTF8? b | return problemJson .badRequest "invalid" Request.malformed
   try eval text
   catch e =>
-    return problemJson .internalServerError "io" s!"fvtrace could not read the project: \
-      {(toString e).replace "\n" " "}"
+    return problemJson .internalServerError "io" <|
+      if cfg.shared then "The files of this project cannot be read. " ++ nextStep true "see why" ""
+      else s!"fvtrace could not read the project: {(toString e).replace "\n" " "}"
 
 def reqOf (r : Std.Http.Request Body.Stream) : Req :=
   let header := fun (n : String) => (r.line.headers.get? (Header.Name.ofString! n)).map toString

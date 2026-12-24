@@ -295,6 +295,20 @@ def nativeTests : TestM Unit := do
       throw (IO.userError "planted")
     checkEq "server: an I/O failure answers a JSON problem, not an empty 500"
       (r.status.toCode, problemKind r) (500, some "io")
+    -- A page others read (`--token-file`, `--host`) learns no path of the server's.
+    let cause := "permission denied (error code: 13)\n  file: /srv/lab/data.csv"
+    let failing := fun (shared : Bool) =>
+      answerBody { c with shared } cache kept none (requestOf none) fun _ =>
+        throw (IO.userError cause)
+    checkEq "server: on this computer an I/O failure names its cause"
+      (problemMessage (← failing false))
+      (some "fvtrace could not read the project: permission denied (error code: 13)   \
+        file: /srv/lab/data.csv")
+    let others ← failing true
+    checkEq "server: on a page others read an I/O failure names who acts, no path"
+      (others.status.toCode, problemKind others, problemMessage others)
+      (500, some "io", some "The files of this project cannot be read. The person who runs \
+        fvTrace for this project can see why.")
     IO.FS.removeDirAll (c.target.entry)
     IO.FS.writeFile c.target.trace "{}"
     let r ← ask none
