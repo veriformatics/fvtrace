@@ -129,11 +129,13 @@ def Target.ensureEntry (t : Target) : IO Unit := do
   unless ← pathPresent (projectFile t.entry) do
     writeText (projectFile t.entry) (projectJson t.key).pretty
 
-/-- `dir / name` with one separator: Lean's `/` adds one after a root's own (`/` + `usr` → `//usr`),
-and a real path never holds two. -/
+/-- `name` under `dir`, with one separator: Lean's `/` adds one after a root's own (`/` + `usr` →
+`//usr`), and a real path never holds two. `name` is always appended: Lean's `/` returns an
+absolute right side alone (a leading separator; on Windows a drive prefix, `C:x`), which would
+take a path that a trace names out of the folder it belongs under. -/
 def childOf (dir : System.FilePath) (name : String) : System.FilePath :=
   if System.FilePath.pathSeparators.any (dir.toString.endsWith ·.toString) then dir.toString ++ name
-  else dir / name
+  else dir.toString ++ System.FilePath.pathSeparator.toString ++ name
 
 /-- `inner` lies in the folder `outer`, or is that folder (both real paths). A root alone (`/`,
 `C:\`) ends in an empty component, which no path below it repeats. -/

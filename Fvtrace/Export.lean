@@ -230,7 +230,9 @@ def writeBundle (t : Trace) (project dir : System.FilePath) : IO (List String) :
     match ← Receipt.resolve project p with
     | .error why => problems := problems.push why
     | .ok real =>
-      let dest := dir / "project" / p
+      -- Appended (`Store.childOf`): a path that stood alone would name the evidence file itself,
+      -- and the copy would empty it.
+      let dest := Store.childOf (dir / "project") p
       if let some parent := dest.parent then IO.FS.createDirAll parent
       copyFile real dest
   IO.FS.createDirAll (dir / "project")

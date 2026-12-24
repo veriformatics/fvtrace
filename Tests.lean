@@ -65,7 +65,8 @@ def native : TestM Unit := do
     Tests.CliStore.filesystemTests; Tests.CliStore.labelTests; Tests.CliStore.adviceTests
     Tests.CliStore.openerTests; Tests.Cli.sizeCapTests
   area "server-native" do Tests.Server.nativeTests; Tests.Server.answerTests
-  area "export-native" do Tests.Export.nativeTests; Tests.Export.bundleSizeTests
+  area "export-native" do
+    Tests.Export.nativeTests; Tests.Export.bundleSizeTests; Tests.Export.rootedTests
   area "plan-scale" Tests.Engine.scaleTests
   area "check-scale" Tests.Scale.checkTests
   area "eval-scale" Tests.Scale.evalTests

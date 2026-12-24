@@ -65,9 +65,11 @@ def statementDigest (manifest : Value) : IO String := Digest.ofString manifest.c
 
 /-! ## Artifact resolution + digest cache -/
 
-/-- An artifact path, resolved inside the project root (symlinks resolved first), or why not. -/
+/-- An artifact path, resolved inside the project root (symlinks resolved first), or why not. The
+path is appended to the root (`Store.childOf`): one that Windows reads from a drive (`C:/x`,
+`C:x`; WF-path admits both, a file name elsewhere) names no file under it. -/
 def resolve (root : System.FilePath) (rel : String) : IO (Except String System.FilePath) := do
-  let p := root / rel
+  let p := Store.childOf root rel
   unless ← p.pathExists do return .error s!"missing {rel}"
   -- A dangling link can read as present (Windows); it has no real path.
   let real ← try IO.FS.realPath p catch _ => return .error s!"missing {rel}"

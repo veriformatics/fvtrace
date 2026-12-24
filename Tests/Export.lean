@@ -196,6 +196,43 @@ def nativeTests : TestM Unit := do
     checkEq "export: nothing written into the project"
       ((← (proj / "proofs").readDir).map (·.fileName)).toList ["Contrast.lean"]
 
+/-- A path that the trace names never replaces the folder it is joined under. Lean's `/` returns
+an absolute right side alone (a leading `/`; on Windows a drive prefix, which a well-formed
+artifact path may carry), and a bundle would then be written over the evidence that it copies. -/
+def rootedTests : TestM Unit := do
+  let t0 ← fixture
+  IO.FS.withTempDir fun dir => do
+    IO.FS.createDirAll (dir / "proj")
+    let proj ← IO.FS.realPath (dir / "proj")
+    let evidence := "evidence\n"
+    let whole := (proj / "whole.txt").toString.replace "\\" "/"
+    -- `C:name` counts from the current folder of drive C.
+    let drive := ((proj.toString.splitOn ":").headD "").toList.getLast?.getD 'C'
+    -- (the file, the path that names it, whether that path counts from the current folder)
+    let cases := [("whole.txt", whole, false)] ++
+      (if System.Platform.isWindows then [("drive.txt", s!"{drive}:drive.txt", true)] else [])
+    for (name, path, fromCurrent) in cases do
+      IO.FS.writeFile (proj / name) evidence
+      let t := mapFact t0 "O1" fun f =>
+        { f with evidence := some { summary := "Receipt.", artifacts := [{ path }],
+                                    verifier := some "Lean 4.37.0", statement := some "theorem" } }
+      let before ← IO.currentDir
+      if fromCurrent then IO.Process.setCurrentDir proj
+      let (found, made) ← try
+          let found ← Receipt.resolve proj path
+          pure (found, ← (writeBundle t proj (dir / s!"bundle-{name}")).toBaseIO)
+        finally IO.Process.setCurrentDir before
+      checkEq s!"receipt: {path} names no file under the project folder"
+        (match found with | .ok p => s!"resolved to {p}" | .error why => why) s!"missing {path}"
+      let kept ← IO.FS.readFile (proj / name)
+      let said := match made with
+        | .ok ps => s!"problems {ps}"
+        | .error e => toString e
+      check s!"export: a bundle leaves the evidence file that {path} names as it is"
+        (kept == evidence &&
+          (match made with | .ok ps => ps.contains s!"missing {path}" | .error _ => false))
+        s!"the file holds {repr kept}; the bundle: {said}"
+
 /-- A bundle's trace must stay readable (kernel.md D-json): a trace whose written form passes the
 size limit (C1 characters print escaped, 2 bytes → 6) is refused before anything is copied. -/
 def bundleSizeTests : TestM Unit := do
