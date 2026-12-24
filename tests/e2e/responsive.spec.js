@@ -1069,10 +1069,21 @@ test("a long list's end line takes a whole row, and leaves once every item shows
     .evaluate((el) => el.getBoundingClientRect().height);
   expect(height).toBeLessThan(60);
   await web.close();
-  // 61 open facts: past the 40 that a new list starts with, all of them near the first view.
+  // 61 open facts: past the 40 that a new list starts with. How many more mount at once is a matter
+  // of the host's speed (one timed step), and the end can then lie beyond the mounting margin, where
+  // the list waits for its reader: scroll to the last row until every one shows.
   web = await serveScale("deep", 120);
   await page.goto(web.url);
-  await expect(list.locator("li:not(.lazy-end)")).toHaveCount(61);
+  const rows = list.locator("li:not(.lazy-end)");
+  await expect
+    .poll(
+      async () => {
+        await rows.last().scrollIntoViewIfNeeded();
+        return rows.count();
+      },
+      { timeout: 60_000 },
+    )
+    .toBe(61);
   const heights = await page
     .locator(".lazy-end[hidden]")
     .evaluateAll((ends) => ends.map((el) => el.getBoundingClientRect().height));

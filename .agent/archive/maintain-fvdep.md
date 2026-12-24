@@ -20,4 +20,6 @@ Routes weighed for the encoder:
 - fvdep as a Lake package: the gate's no-package rule (`audit`) stands for two files.
 
 Pin = fvdep 65665526 (main, 2026-12-17: past the 7-day age); both files byte-equal at 023521bd.
+reviewer-1 (astra; the first form of this commit): 6 findings, 0 blockers. The script read an empty or misshapen feed as "no notice", took a linked file + a file named by a line feed for nothing, and removed the old files before the new ones stood; two probe feeds were no valid fvdep documents; `deps.md` said that the gate's kernels check the specification. All six confirmed + fixed. Its register: `pnpm audit` without output reads as clean (older; a deferred row).
+Red on the way: the first full gate on vflab, stage `e2e` = `gate`: a test waited without scrolling for rows that a slow host leaves to the reader's scroll (`.agent/contracts/units.md`), nothing of this change in it; CI green on the same tree → fixed in a commit of its own.
 Advisor (one call, on the first route): keep the per-commit gate free of `fvdep check`, defer or ask → its blockers (toolchain, pin age, churn, placement) do not arise on the taken route.
