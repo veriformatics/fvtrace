@@ -250,8 +250,12 @@ keeps the events before it); `some why` = it could not. -/
 def appendLog (tg : Store.Target) (entry : Value) : IO (Option String) := do
   try
     tg.ensureEntry
-    -- `.append` makes the file but reads nothing; `.readWrite` reads it, then writes at its end.
-    discard <| IO.FS.Handle.mk tg.logFile .append
+    -- `Store.createNew` makes the log when nothing has its name. A link under the name is refused:
+    -- the line would go into the file it names. No file is made through a link that names none.
+    try discard <| Store.createNew tg.logFile
+    catch e => unless e matches .alreadyExists .. do throw e
+    if ← Store.isLink tg.logFile then throw (Store.linkRefusal tg.logFile)
+    -- `.readWrite` reads the log, then writes at its end.
     let h ← IO.FS.Handle.mk tg.logFile .readWrite
     -- One exclusive lock over the look at the log's end + the line: commands that append at once
     -- would each mend the same cut line, and interleave lines longer than the stream's buffer.
@@ -1157,21 +1161,29 @@ def redirectPage (link : String) : String :=
   s!"<meta http-equiv=\"refresh\" content=\"0;url={link}\" />\n<title>fvTrace</title>\n" ++
   s!"</head>\n<body>\n<p><a href=\"{link}\">Open fvTrace</a></p>\n</body>\n</html>\n"
 
+/-- A name that `serve` gives its redirect pages: `open-<port>.html`. -/
+def ownPage (name : String) : Bool :=
+  let cs := name.toList
+  name.startsWith "open-" && name.endsWith ".html" && cs.length > 10 &&
+    ((cs.drop 5).take (cs.length - 10)).all Char.isDigit
+
 /-- Opens `link` through a redirect page in the data folder's `serve` folder (mode 0700, set on
-every run before the write; earlier runs' pages, each with a dead token, are removed); `true` = the
-opener started and did not fail within 3 s (it may keep running as the browser itself;
-`explorer.exe` reports 1 even when it opened the page). -/
+every run before the write; earlier runs' pages, each with a dead token, are removed by their own
+name, any other file stays); `true` = the opener started and did not fail within 3 s (it may keep
+running as the browser itself; `explorer.exe` reports 1 even when it opened the page). A `serve`
+that is a link is refused (`false`: the link is printed instead): the page, the run's token
+inside, + the removals would land in the folder that it names. -/
 def openBrowser (env : Store.Env) (opener : String) (port : UInt16) (link : String) :
     IO Bool := do
   try
     Store.ensureHome env.home env.own
     let dir := env.home / "serve"
-    IO.FS.createDirAll dir
+    Store.ownFolder dir
     IO.setAccessRights dir Store.ownerOnly
     for old in ← dir.readDir do
-      try IO.FS.removeFile old.path catch _ => pure ()
+      if ownPage old.fileName then try IO.FS.removeFile old.path catch _ => pure ()
     let page := dir / s!"open-{port}.html"
-    Replace.replaceFile page (redirectPage link)
+    Replace.replaceOwn page (redirectPage link)
     let child ← IO.Process.spawn
       { cmd := opener, args := #[page.toString], stdin := .null, stdout := .null, stderr := .null }
     for _ in [0:30] do

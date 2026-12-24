@@ -255,7 +255,8 @@ folder of your platform:
 On Linux and macOS, fvTrace makes this folder in the platform's place so that only you can open it.
 It does not change the permissions of a folder that exists. If other people work on your computer,
 make sure that a folder in `FVTRACE_HOME` has the permissions that you want. Only you can open the
-folder `serve`.
+folder `serve`. fvTrace does not write its own files through a link in the data folder. If the
+folder of a project or the folder `serve` is a link there, fvTrace refuses it.
 
 fvTrace writes into your project folder only where you point it: `--trace` at a file there, or
 `FVTRACE_HOME` or `skills install --dir` at a folder in it.

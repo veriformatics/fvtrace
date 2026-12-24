@@ -5,6 +5,7 @@ import Fvtrace.Encode
 import Fvtrace.Json
 import Fvtrace.Lookups
 import Fvtrace.Receipt.Basic
+import Fvtrace.Replace
 import Fvtrace.Store
 
 /-!
@@ -111,9 +112,11 @@ def Cache.load (file : System.FilePath) : IO Cache := do
     | .error _ => return {}
   catch _ => return {}
 
+/-- Saves the cache as a new file that takes the cache's name, in a folder that is no link: a link
+planted under either name (a data folder that another user can write) is never written through. -/
 def Cache.save (c : Cache) (file : System.FilePath) : IO Unit := do
-  if let some dir := file.parent then IO.FS.createDirAll dir
-  writeText file (Cache.toJson c).canonical
+  if let some dir := file.parent then Store.ownFolder dir
+  Replace.replaceOwn file (Cache.toJson c).canonical
 
 /-! ## Binding -/
 

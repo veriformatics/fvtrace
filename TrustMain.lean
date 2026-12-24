@@ -276,7 +276,7 @@ def capabilityAllowlist : List (Name × List String) :=
    (`Fvtrace.Digest,
      ["read", "C fvtrace_sha256_new", "C fvtrace_sha256_update", "C fvtrace_sha256_finish"]),
    (`Fvtrace.Export, ["read", "write"]),
-   (`Fvtrace.Receipt, ["local time", "read", "write"]),
+   (`Fvtrace.Receipt, ["local time", "read"]),
    (`Fvtrace.Replace, ["write", "C fvtrace_write_like"]),
    (`Fvtrace.Replay, ["process"]),
    (`Fvtrace.Server, ["network"]),

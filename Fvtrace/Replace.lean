@@ -33,28 +33,41 @@ allows, and random, so it meets no other file. -/
 def freshName : IO String := return s!".fvtrace-{Digest.hex (← IO.getRandomBytes 8)}"
 
 /-- Writes `body` to a file beside `file`, under the first of `name`'s names that is free
-(8 tries). -/
-def writeBeside (file : System.FilePath) (body : String) (name : IO String) :
-    IO System.FilePath := do
+(8 tries); `like` = the file whose owner + mode it takes (`writeNew`). -/
+def writeBeside (file : System.FilePath) (body : String) (name : IO String)
+    (like : System.FilePath := file) : IO System.FilePath := do
   let dir := file.parent.getD "."
   let rec go : Nat → IO System.FilePath
     | 0 => throw (IO.userError s!"no free name for a temporary file in {dir}")
     | tries + 1 => do
       let tmp := dir / (← name)
       try
-        writeNew tmp file body
+        writeNew tmp like body
         return tmp
       catch e => if e matches .alreadyExists .. then go tries else throw e
   go 8
+
+/-- Gives the temporary file `tmp` the name `file`; a failed move leaves no temporary file. -/
+def moveInto (tmp file : System.FilePath) : IO Unit := do
+  try IO.FS.rename tmp file
+  catch e =>
+    try IO.FS.removeFile tmp catch _ => pure ()
+    throw e
 
 /-- Writes `body` to `file`. A link is followed: the file it names changes, the link stays. -/
 def replaceFile (file : System.FilePath) (body : String) (name : IO String := freshName) :
     IO Unit := do
   let file ← if ← Store.pathPresent file then IO.FS.realPath file else pure file
-  let tmp ← writeBeside file body name
-  try IO.FS.rename tmp file
-  catch e =>
-    try IO.FS.removeFile tmp catch _ => pure ()
-    throw e
+  moveInto (← writeBeside file body name) file
+
+/-- Writes `body` to `file`, a file of fvTrace's own that no user names (the digest cache,
+`serve`'s page). A link under its name is replaced, never followed: the new file takes the name
+itself, so a link that another user of a shared data folder planted sends the write nowhere. The
+new file has the old one's owner + mode unless the old one is a link (then the user's umask). -/
+def replaceOwn (file : System.FilePath) (body : String) (name : IO String := freshName) :
+    IO Unit := do
+  -- `""` names no file: `writeNew` then leaves the mode to the umask.
+  let link ← Store.isLink file
+  moveInto (← writeBeside file body name (if link then "" else file)) file
 
 end Fvtrace.Replace

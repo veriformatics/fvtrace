@@ -480,7 +480,7 @@
         "artifacts": [
           {
             "path": "Fvtrace/Receipt.lean",
-            "sha256": "c7fb7c4ff20522bbc0c0787a60d12048b825845d518943ca0d18dc68558e4216",
+            "sha256": "146986b71bba2f0fa0f0567ed401d694201f042425a06bc3d0a46fa75cecb3a5",
             "role": "code"
           },
           {

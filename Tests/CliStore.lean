@@ -602,6 +602,137 @@ def ownFileTests : TestM Unit := do
       unlink alias
       if let some text := kept then IO.FS.writeFile own text else IO.FS.removeFile own
 
+/-- fvTrace's own files (digest cache, project record, replay log, `serve`'s page) never go
+through a link that stands where the file or its folder should be: in a data folder that another
+user can write, the link would send the write, or `serve`'s clean-up, into the user's own files. -/
+def ownLinkTests : TestM Unit := do
+  let fixture ← fixture
+  IO.FS.withTempDir fun dir => do
+    let proj := dir / "proj"
+    IO.FS.createDirAll (proj / "proofs")
+    IO.FS.writeFile (proj / "proofs" / "Contrast.lean")
+      "theorem contrast_correct : True := trivial\n"
+    let env : Store.Env := { home := dir / "home", cwd := proj }
+    let run := fun (e : Store.Env) (args : List String) => capture (Cli.runIn e args)
+    let targetOf := fun (e : Store.Env) => do
+      match ← Store.resolve e none none with
+      | .ok t => pure t
+      | .error m => throw (IO.userError m)
+    let _ ← run env ["init"]
+    let tg ← targetOf env
+    Cli.writeTrace tg.trace fixture
+    let _ ← run env ["pin"]
+    -- A file of the user's, named by a link planted under one of fvTrace's own names.
+    let mine := dir / "mine.txt"
+    let notes := "my notes\n"
+    let plant := fun (name : String) => do
+      IO.FS.writeFile mine notes
+      if ← (tg.entry / name).pathExists then IO.FS.removeFile (tg.entry / name)
+      symlink mine (tg.entry / name)
+    let linked ← plant "cache.json"
+    let (rc, _, _) ← run env ["check"]
+    let cache ← IO.FS.readFile tg.cacheFile
+    check "store: check writes its digest cache in place of a planted link, not through it"
+      (linked && (← IO.FS.readFile mine) == notes && !(← Store.isLink tg.cacheFile) &&
+        count cache "Contrast.lean" == 1)
+      s!"check rc {rc}; the user's file holds {repr (← IO.FS.readFile mine)}"
+    let line := Json.Value.obj [("at", .str "2026-01-01T00:00:00")]
+    let linked ← plant "replays.log"
+    let why ← Cli.appendLog tg line
+    check "store: the replay log is not written through a planted link"
+      (linked && why.isSome && (← IO.FS.readFile mine) == notes)
+      s!"{why}; the user's file holds {repr (← IO.FS.readFile mine)}"
+    unlink tg.logFile
+    checkEq "store: the replay log is written again once the link is gone"
+      (← Cli.appendLog tg line, ← IO.FS.readFile tg.logFile) (none, line.canonical ++ "\n")
+    -- A link that names no file: a write through it would make that file.
+    let absent := dir / "absent.json"
+    let dead : System.FilePath → IO Bool := fun link => do
+      IO.FS.writeFile absent ""
+      if ← Store.pathPresent link then IO.FS.removeFile link
+      let linked ← symlink absent link
+      IO.FS.removeFile absent
+      return linked
+    -- The platform's own answer, the reason for `Store.createNew`: POSIX refuses a new file under
+    -- such a link's name, Windows makes the file that the link names.
+    let probe := dir / "probe.json"
+    let linked ← dead probe
+    let made ← (do
+      try
+        discard <| IO.FS.Handle.mk probe .writeNew
+        pure true
+      catch _ => pure false : IO Bool)
+    let named ← absent.pathExists
+    check "store: an exclusive create alone goes through a link that names no file on Windows only"
+      (linked && made == System.Platform.isWindows && named == System.Platform.isWindows)
+      s!"made {made}; the file that the link names exists: {named}"
+    unlink probe
+    if named then IO.FS.removeFile absent
+    let linked ← dead probe
+    Store.dropDeadLink probe
+    let names := ((← dir.readDir).map (·.fileName)).toList
+    check "store: a link that names no file is removed, the file that it names not made"
+      (linked && !names.contains "probe.json" && !names.contains "absent.json") s!"{names}"
+    let linked ← symlink mine probe
+    Store.dropDeadLink probe
+    Store.dropDeadLink mine
+    Store.dropDeadLink (dir / "free.json")
+    let names := ((← dir.readDir).map (·.fileName)).toList
+    check "store: a link to a file, a file + a free name stay as they are"
+      (linked && names.contains "probe.json" && names.contains "mine.txt" &&
+        !names.contains "free.json") s!"{names}"
+    unlink probe
+    let linked ← dead (Store.projectFile tg.entry)
+    tg.ensureEntry
+    check "store: the project record is not made through a planted link that names no file"
+      (linked && !(← absent.pathExists))
+    unlink (Store.projectFile tg.entry)
+    let linked ← dead tg.logFile
+    let why ← Cli.appendLog tg line
+    check "store: the replay log is not made through a planted link that names no file"
+      (linked && !(← absent.pathExists)) s!"{why}"
+    unlink tg.logFile
+    -- `serve`'s page folder: a planted link would take the page (the run's token inside) + the
+    -- removal of earlier pages into the folder that it names. No program has the opener's name.
+    let link := "http://fvtrace.localhost:8718/#token=00ff"
+    let namesIn := fun (d : System.FilePath) => do return ((← d.readDir).map (·.fileName)).toList
+    let theirs := dir / "theirs"
+    IO.FS.createDirAll theirs
+    IO.FS.writeFile (theirs / "a.txt") "a\n"
+    IO.FS.writeFile (theirs / "cache.json") "their cache\n"
+    let linked ← symlink theirs (env.home / "serve")
+    let opened ← Cli.openBrowser env "fvtrace-absent-opener" 8718 link
+    let left ← namesIn theirs
+    check "serve: a planted link in place of the page folder is refused, its folder left as it is"
+      (linked && !opened && left.length == 2 && left.contains "a.txt" && left.contains "cache.json")
+      s!"opened {opened}; the folder holds {left}"
+    unlink (env.home / "serve")
+    let serve := env.home / "serve"
+    IO.FS.createDirAll serve
+    IO.FS.writeFile (serve / "open-1.html") "an earlier run, its token dead\n"
+    IO.FS.writeFile (serve / "notes.txt") "not fvTrace's\n"
+    let _ ← Cli.openBrowser env "fvtrace-absent-opener" 8718 link
+    let left ← namesIn serve
+    check "serve: its earlier pages go, a file that is not its own stays"
+      (left.length == 2 && left.contains "notes.txt" && left.contains "open-8718.html")
+      s!"the folder holds {left}"
+    -- The project's entry itself as a planted link: no file of fvTrace's lands in its folder.
+    let env2 : Store.Env := { home := dir / "home2", cwd := proj }
+    let tg2 ← targetOf env2
+    IO.FS.createDirAll env2.home
+    let linked ← symlink theirs tg2.entry
+    let (rc, _, err) ← run env2 ["init"]
+    check "store: init refuses an entry that is a planted link"
+      (linked && rc == 2 && count err "is a link" == 1) s!"rc {rc}: {err}"
+    let _ ← run env2 ["check", "--trace", tg.trace.toString]
+    let why ← Cli.appendLog tg2 line
+    let left ← namesIn theirs
+    check "store: no file of fvTrace's own is written through an entry that is a planted link"
+      (why.isSome && (← IO.FS.readFile (theirs / "cache.json")) == "their cache\n" &&
+        left.length == 2)
+      s!"{why}; the folder holds {left}"
+    unlink tg2.entry
+
 /-- A data-folder trace whose record names no folder never falls back on the current one. -/
 def recordTests : TestM Unit := do
   IO.FS.withTempDir fun dir => do

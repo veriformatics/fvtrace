@@ -63,7 +63,7 @@ def native : TestM Unit := do
     Tests.CliStore.tests; Tests.CliStore.referenceTests; Tests.CliStore.cacheTests
     Tests.CliStore.linkTests; Tests.CliStore.ownFileTests; Tests.CliStore.recordTests
     Tests.CliStore.filesystemTests; Tests.CliStore.labelTests; Tests.CliStore.adviceTests
-    Tests.CliStore.openerTests; Tests.Cli.sizeCapTests
+    Tests.CliStore.openerTests; Tests.CliStore.ownLinkTests; Tests.Cli.sizeCapTests
   area "server-native" do Tests.Server.nativeTests; Tests.Server.answerTests
   area "export-native" do
     Tests.Export.nativeTests; Tests.Export.bundleSizeTests; Tests.Export.rootedTests

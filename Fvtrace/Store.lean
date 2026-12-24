@@ -122,13 +122,6 @@ def projectFile (entry : System.FilePath) : System.FilePath := entry / "project.
 
 def projectJson (project : System.FilePath) : Value := .obj [("path", .str project.toString)]
 
-/-- The project's data-folder entry, created with its `project.json` when absent. -/
-def Target.ensureEntry (t : Target) : IO Unit := do
-  if let some home := t.entry.parent then ensureHome home t.own
-  IO.FS.createDirAll t.entry
-  unless ← pathPresent (projectFile t.entry) do
-    writeText (projectFile t.entry) (projectJson t.key).pretty
-
 /-- `name` under `dir`, with one separator: Lean's `/` adds one after a root's own (`/` + `usr` →
 `//usr`), and a real path never holds two. `name` is always appended: Lean's `/` returns an
 absolute right side alone (a leading separator; on Windows a drive prefix, `C:x`), which would
@@ -152,6 +145,45 @@ def isLink (path : System.FilePath) : IO Bool := do
   let some name := path.fileName | return false
   try return (← IO.FS.realPath path) != childOf (← IO.FS.realPath parent) name
   catch _ => return true
+
+/-- Why fvTrace writes no file of its own at `path` or below it: a link stands there. -/
+def linkRefusal (path : System.FilePath) : IO.Error :=
+  .userError s!"{path} is a link, and fvtrace does not write its own files through a link; \
+    remove the link"
+
+/-- Makes `dir`, a folder of fvTrace's own (a project's entry, `serve`), and refuses one that is a
+link: its files would land in the folder that the link names, which another user of a shared data
+folder may have chosen. Lean opens no folder by descriptor, so a link that takes the folder's
+place after this test is not seen. -/
+def ownFolder (dir : System.FilePath) : IO Unit := do
+  IO.FS.createDirAll dir
+  if ← isLink dir then throw (linkRefusal dir)
+
+/-- Removes a link that names no file from `path`, a name of fvTrace's own; a name that leads to a
+file, a link to one included, stays as it is. -/
+def dropDeadLink (path : System.FilePath) : IO Unit := do
+  unless ← pathPresent path do
+    try IO.FS.removeFile path catch _ => pure ()
+
+/-- Opens `path`, a name of fvTrace's own, as a new file; a name that is taken throws
+`alreadyExists`. POSIX refuses the name of every link (`O_EXCL`). Windows makes the file that a
+link names when that file is absent (`CREATE_NEW` follows the link), so there such a link goes
+first; elsewhere the create alone decides, in one step. -/
+def createNew (path : System.FilePath) : IO IO.FS.Handle := do
+  if System.Platform.isWindows then dropDeadLink path
+  IO.FS.Handle.mk path .writeNew
+
+/-- The project's data-folder entry, created with its `project.json` when absent. The record is
+written as a new file alone (`createNew`): one already there stays, a link to a file under its
+name too, and no file is made through a link that names none. -/
+def Target.ensureEntry (t : Target) : IO Unit := do
+  if let some home := t.entry.parent then ensureHome home t.own
+  ownFolder t.entry
+  try
+    let h ← createNew (projectFile t.entry)
+    h.putStr (projectJson t.key).pretty
+    h.flush
+  catch e => unless e matches .alreadyExists .. do throw e
 
 /-- The path that keys a project's entry: a folder that is itself a link (`current` → a release
 folder; user ruling) = the link's own path, its parent resolved (a link above it, e.g. macOS `/tmp`,
