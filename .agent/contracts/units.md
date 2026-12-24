@@ -437,3 +437,4 @@ Request + outcomes = `.agent/archive/maintain-deferred-10.md`.
 | unit | tier | contract | evidence |
 |---|---|---|---|
 | betterleaks 2.0.3 | data (pin) | `.claude/rules/deps.md`, `ops.md` `secrets` | stage `secrets` under 2.0.3 (vflab): rc 0 on a clean clone (history + files); rc 1 on a random GitHub-shaped token in an untracked file, on one that only the history holds, and on a `sl.u.` Dropbox token (the rule 2.0.3 adds) |
+| `serve --port 80` | kernel (shipped, tested) | `.claude/rules/server.md` Access (`Cli.hostsOf`) | red (Tests/Server on the unfixed code, vflab): the four served names without a port 421, want 200; green: 163/163 in areas server + cli; live in a private network namespace, Playwright's Chromium: page 421 → 200 at `http://fvtrace.localhost/` + under `--host 192.0.2.5`; `evil.example` + `<address>:81` stay 421 |

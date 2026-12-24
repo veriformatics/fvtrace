@@ -1094,10 +1094,22 @@ def tokenOf (text : String) : Option String :=
   let t := text.trimAscii.toString
   if t.length ≥ 32 && t.all (fun c => c.isAlphanum || c == '-' || c == '_') then some t else none
 
+/-- The `Host` values that name `name` on `port`. A URL drops `http`'s default port (WHATWG URL
+Standard), so on port 80 a browser sends the name alone. -/
+def hostsOf (port : UInt16) (name : String) : List String :=
+  s!"{name}:{port}" :: if port == 80 then [name] else []
+
 /-- `Host` names a loopback server answers: the browser's `fvtrace.localhost`, plus `localhost` and
 both addresses for a link typed by hand. -/
 def loopbackHosts (port : UInt16) : List String :=
-  ["fvtrace.localhost", "localhost", "127.0.0.1", "[::1]"].map (s!"{·}:{port}")
+  ["fvtrace.localhost", "localhost", "127.0.0.1", "[::1]"].flatMap (hostsOf port)
+
+/-- What a server bound to `port` answers to + its page's address: under `--host`, the name
+`bindAddress` gave alone; else the loopback names. -/
+def served (shared : Option String) (port : UInt16) : List String × String :=
+  match shared with
+  | some name => (hostsOf port name, s!"http://{name}:{port}/")
+  | none => (loopbackHosts port, s!"http://fvtrace.localhost:{port}/")
 
 /-- What a failed bind's message suggests. -/
 def portHint : String := "Give another --port (0 = any)."
@@ -1241,8 +1253,7 @@ def serveCmd (env : Store.Env) (args : List String) : IO UInt32 := do
     | .error (why, hint) =>
       complain s!"fvtrace: cannot serve on {name}:{port}: {why}. {hint}"
       return 2
-  let (hosts, site) := if host.isSome then ([s!"{name}:{bound}"], s!"http://{name}:{bound}/")
-    else (loopbackHosts bound, s!"http://fvtrace.localhost:{bound}/")
+  let (hosts, site) := served (host.map fun _ => name) bound
   cfg.modify ({ · with hosts })
   -- The recorded view, evaluated at launch (kernel.md P-cache): the page's first request finds it
   -- kept, or waits for it on the same lock.

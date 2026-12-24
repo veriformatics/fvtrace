@@ -115,6 +115,23 @@ def pureTests : TestM Unit := do
     checkEq s!"server: {h} is an allowed name" (outcome (decide c (req "/" (host := some h)))).1 200
   checkEq "server: another port's name is refused"
     (outcome (decide c (req "/" (host := some "fvtrace.localhost:9999")))).1 421
+  -- A URL drops `http`'s default port (WHATWG URL Standard), so a browser's `Host` on port 80 names
+  -- none (`new URL("http://fvtrace.localhost:80/").host` in Node).
+  let on80 := { c with hosts := Cli.loopbackHosts 80 }
+  for name in ["fvtrace.localhost", "localhost", "127.0.0.1", "[::1]"] do
+    for h in [name, s!"{name}:80"] do
+      checkEq s!"server: on port 80, {h} is an allowed name"
+        (outcome (decide on80 (req "/" (host := some h)))).1 200
+    checkEq s!"server: on another port, {name} without its number is refused"
+      (outcome (decide c (req "/" (host := some name)))).1 421
+  checkEq "server: on port 80, a foreign Host is refused"
+    (outcome (decide on80 (req "/" (host := some "evil.example")))).1 421
+  checkEq "server: a --host address on port 80" (Cli.served (some "192.168.1.5") 80)
+    (["192.168.1.5:80", "192.168.1.5"], "http://192.168.1.5:80/")
+  checkEq "server: a --host address on another port" (Cli.served (some "192.168.1.5") 8718)
+    (["192.168.1.5:8718"], "http://192.168.1.5:8718/")
+  checkEq "server: without --host, the loopback names + the page's own name" (Cli.served none 8718)
+    (Cli.loopbackHosts 8718, "http://fvtrace.localhost:8718/")
   checkEq "server: the page loads without a credential (open-source code, no data)"
     (outcome (decide c (req "/"))).2.2 ((FvtraceWeb.files.lookup "/").map (·.2)).get!
   match decide c (req "/app.js") with
