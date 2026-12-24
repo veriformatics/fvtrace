@@ -405,3 +405,19 @@ Ledger + check set = `.agent/archive/review-maintain-code-review-2.md`; reviewer
 | `FvtraceWasm/Build.lean` | 8 (4) | :87 `5`; :159 `16`; :206 `12`; :439 `!` | :206 open (a progress line's width); :87 **specified** → Tests/Wasm "first five shown"; :439 **specified** → Tests/Wasm `tally`; :159 **specified**, killed by `tools/release.sh package` (rc 1: no such folder; every CI run packages) |
 
 Lines that the closing fixes wrote (9 mutants: Cli 6, Build 3): 7 killed; Cli :243 chunk size = equivalent as :248 above; Build :300 `true` specified ("compiled now") → Tests/Wasm "compiled once, then its object is reused".
+
+# Units → tier → contract → evidence (MAINTAIN — security review, second)
+
+Ledger + check set = `.agent/archive/review-maintain-security-2.md`; request + closing rows = `.agent/archive/maintain-security-2.md`. Red run of the unfixed code under this review's tests = bd81b94 (0c560f7 + the tests): Linux `lake test` 2137/2150 (13 FAIL), Windows CI run 51472105161 (16 FAIL).
+
+| unit | tier | contract | evidence |
+|---|---|---|---|
+| S1 the Windows opener by path (3fa11f4) | kernel (shipped, tested) | `.claude/rules/server.md` Link (Opener) | red (Windows, bd81b94): "opener (some explorer.exe), opened true, the current folder holds [explorer.exe, open-8718.html]" = the program planted in the current folder ran; green (runs 51477048460, 51480328327): the stand-in under `%SystemRoot%` ran (`open-8718.ht_`), the planted one did not; pure cases = Tests/Cli `bindTests` (`Cli.browserOpener` per platform + `SystemRoot` value) |
+| S2 a path under a root keeps the root (64b2d83) | kernel (shipped, tested) | `kernel.md` § Receipts (`Store.childOf`) | red (bd81b94, Linux at function level + Windows): `C:/…/whole.txt` + `C:drive.txt` resolved outside the root, the bundle copy emptied the named file; green: Tests/Export `rootedTests` (`missing`, nothing copied), run 51477059778 seven jobs |
+| S3 own files never through a link (0a90bea) | kernel (shipped, tested) | `kernel.md` § Receipts, Own files | red (bd81b94, Linux + Windows): every variant of Tests/CliStore `ownLinkTests`; the fix's first form red on Windows alone (a link that names no file under `project.json`: runs 51477081520, 51477093062, 51477109141); green at 625e86a (run 51480328327, Windows `lake test` 2119/2119) with the platform's own exclusive create checked in that run; `Fvtrace.Receipt` lost the `write` capability (`fvtrace-trust`) |
+| S4 the shared page's 500 names who acts (c6f2a89) | kernel (shipped, tested) | `.claude/rules/server.md` I/O | red (bd81b94): the 500 message held the exception's text with the file's path under a shared config; green: Tests/Server `nativeTests` (the ruled sentence, no path; the loopback text kept) |
+| S5 repository settings on + their check (625e86a) | data (GitHub settings) + kernel (gate tool) | `.claude/rules/ci.md` Repository settings | `bash tools/repo-settings.sh`: rc 1 with four `OFF` lines before, rc 0 with four `on` lines after; probe `repo_settings` 5 of 5 (one per setting + a token that may not administer) |
+
+## Mutation credit (security review 2: every tested line that this review changed)
+
+14 mutants at 625e86a over the lines of `git diff -U0 0c560f7..625e86a -- Fvtrace/` (vflab; `node tools/mutate.mjs <file> --lines … --test "FVTRACE_TEST_AREAS=<areas> lake test"`; no engine stub: none of the six files sits in the page engine's closure): Cli 13 (`fromDriveRoot` :1139–1140, `ownPage` :1167–1168; areas cli + cli-store), Server 1 (:233; server + server-native), Export, Receipt, Replace + Store 0 (no operator site on their changed lines). 10 killed by the suites as they stood. 4 left, all in `Cli.ownPage` (:1167 two `&&` → `||`, `>` → `>=`; :1168 `10` → `11`) = **specified** (`serve` removes a file by this test, so a name near `open-<digits>.html` must stay) → killed by Tests/Cli "only open-<digits>.html counts as a page of its own" (8 names; the 8 mutants of those two lines: 8 killed).

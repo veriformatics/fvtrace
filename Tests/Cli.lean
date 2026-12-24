@@ -129,6 +129,11 @@ def bindTests : TestM Unit := do
   checkEq "serve: under --port 0 a busy [::1] stops the IPv4 listener and takes another port"
     ((match served with | .ok p => s!"ok {p}" | .error e => e), (← log.get).toList)
     ("ok 40003", ["127.0.0.1:0", "[::1]:40000", "stop 127.0.0.1:0", "127.0.0.1:0", "[::1]:40003"])
+  -- `serve` removes its earlier pages by their own name alone; a name near that form stays.
+  checkEq "serve: only open-<digits>.html counts as a page of its own"
+    (["open-8718.html", "open-1.html", "open-.html", "open-871x.html", "abcde8718.html",
+      "abcde123vwxyz", "open-8718.htm", "notes.txt"].map Fvtrace.Cli.ownPage)
+    [true, true, false, false, false, false, false, false]
   let opener := fun (vars : List (String × String)) (windows macos : Bool) =>
     Fvtrace.Cli.browserOpener (fun n => vars.lookup n) windows macos
   checkEq "serve: Linux with a display opens through xdg-open"
